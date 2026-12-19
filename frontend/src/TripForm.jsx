@@ -74,6 +74,10 @@ export default function TripForm({ initial, onSubmit, onClose, error }) {
         </div>
         {message('interval')}
       </fieldset>
+      <label className="check">
+        <input type="checkbox" checked={input.restBreaks ?? true} onChange={e => update('restBreaks', e.target.checked)} />
+        <span>Include driver rest stops<small>FMCSA Hours of Service: 30-min break after 8 h, 10-h rest after 11 h of driving</small></span>
+      </label>
       {general && <p role="alert">{general}</p>}
       <button className="primary" type="submit">Compare routes <ArrowRight /></button>
     </form>

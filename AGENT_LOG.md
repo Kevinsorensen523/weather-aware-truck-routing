@@ -147,6 +147,16 @@
 - Combined result before merge: backend 256 passed; frontend 22 unit and 13 E2E tests passed; build OK.
 - All four PRs were merged into `development` by Claude at Kevin's request.
 
+### 2026-12-19 — Trip timing model, road list, departure time and NWS alerts (branch `feat/route-detail-departure-alerts`)
+- Kevin's review: the route showed only a rough line (which roads?), the truck jumped between hours, and the ETA/weather math felt too coarse. He also asked for a best departure time and official alerts. Claude covered backend and frontend (Codex unavailable).
+- ETA model (`trip_timeline.py`): per-step OSRM speeds instead of one route average, a 65 mph truck cap (`TRUCK_MAX_SPEED_MPH`), and optional FMCSA stops (30 min after 8 h, 10 h after 11 h of driving; `rest_breaks`, default on). Checkpoints now carry `road`, `speed_mph`, `driving_hours`, `elapsed_hours` and `forecast_offset_minutes`; routes carry `roads`, `rest_stops`, `driving_hours`, `osrm_duration_hours`. Route `duration_*` and `arrival_eta` are trip time including stops.
+- Roads: OSRM steps grouped by route number or street name (`group_roads`); the route summary lists the two longest roads instead of OSRM's repeated names.
+- Departure time (`departures.py`): routes are re-ranked for +3/+6/+12/+24 h from the same weather window (window extended by 25 h; no extra calls); a later time is suggested only when strictly safer.
+- NWS alerts (`alerts.py`): active alerts at up to 30 points per route, deduplicated, cached 10 min, fetched in parallel with the weather. Supplementary only; a failure gives `alerts_status: unavailable` and never fails the plan.
+- Frontend: departure panel with **Plan this**, alert list, timing block with stops, clickable road list that highlights the road on the map, rest-stop pills, a time-based truck that glides along the road (pauses during stops), checkpoint ETA/forecast-hour detail, and a rest-stops checkbox. Sample trip updated with the real OSRM road lists (Route C summary corrected to US-50 · KS-156).
+- Live check (Denver→Kansas City, Chicago→Seattle): checkpoint ETAs within 30 min of the forecast hour used, 6 HOS stops on the 2,183-mi route, live High Wind Warning and Winter Storm Watch/Warning returned, departure advice +6 h on a Moderate-risk day.
+- Tests: backend 282 passed; frontend 27 unit and 17 E2E tests passed; build OK.
+
 ## Codex (GPT-6.3 Astra) Log
 
 ### 2026-12-19 — A1 browser guide cleanup

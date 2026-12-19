@@ -3,6 +3,7 @@ import { CalendarDays, Check, ChevronRight, Clock3, Edit3, List, MapPin, Milesto
 import { colors, dateTime, duration, levels, riskSegments, routeColors, unknown } from './planning.js'
 import { placeLabel } from './places.js'
 import { Checkpoints } from './Checkpoints.jsx'
+import { Alerts, Departures, RoadList, Timing } from './TripDetails.jsx'
 
 function RiskStrip({ route, onPoint }) {
   const [active, setActive] = useState(0)
@@ -24,7 +25,7 @@ function RiskStrip({ route, onPoint }) {
   </div>
 }
 
-function RouteCard({ route, selected, select, advisory, onPoint, openList }) {
+function RouteCard({ route, selected, select, advisory, onPoint, openList, plan, onRoad, road }) {
   const miles = route.segment_miles
   const arrival = route.arrival_eta || route.checkpoints.at(-1).eta
   return <article className={'card' + (selected ? ' selected' : '')} style={{ '--route': routeColors[route.route_id] }}>
@@ -52,6 +53,9 @@ function RouteCard({ route, selected, select, advisory, onPoint, openList }) {
     </div>
     {miles.Unknown > 0 && <small>{miles.Unknown} mi with unknown weather</small>}
     {route.is_recommended && <p className="reason"><ShieldCheck size={17} />{advisory}</p>}
+    {(route.alerts?.length > 0 || selected) && <Alerts route={route} status={selected ? plan.alerts_status : 'ok'} />}
+    {selected && <Timing route={route} model={plan.timing_model} />}
+    {selected && <RoadList route={route} onRoad={onRoad} active={road} />}
     {selected && <button className="show-list" onClick={openList}>
       <List size={16} />View {route.checkpoints.length} checkpoints<ChevronRight size={15} />
     </button>}
@@ -62,7 +66,7 @@ function stopLabel(place) {
   return placeLabel(place).replace(/, United States$/, '')
 }
 
-export default function Routes({ plan, input, selected, select, onPoint, edit }) {
+export default function Routes({ plan, input, selected, select, onPoint, edit, replan, onRoad, road }) {
   const [listing, setListing] = useState(false)
   const { routes } = plan
   const chosen = routes.find(route => route.route_id === selected)
@@ -79,6 +83,7 @@ export default function Routes({ plan, input, selected, select, onPoint, edit })
           { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
         <span title="Load weight"><Weight />{Number(input.load).toLocaleString('en-US')} lb</span>
         <span title="Sampling interval"><Milestone />{input.interval} mi</span>
+        <span title="Hours-of-Service rest stops in the ETAs">{input.restBreaks === false ? 'No rest stops' : 'HOS stops'}</span>
       </div>
     </section>
     <section className="options">
@@ -86,9 +91,10 @@ export default function Routes({ plan, input, selected, select, onPoint, edit })
         <span className="caption">Risk at arrival</span>
       </div>
       {!best && <p role="alert">{plan.advisory}</p>}
+      <Departures plan={plan} replan={replan} />
       {routes.map(route => <RouteCard key={route.route_id} route={route}
         selected={route.route_id === selected} select={select} onPoint={onPoint}
-        advisory={plan.advisory} openList={() => setListing(true)} />)}
+        advisory={plan.advisory} openList={() => setListing(true)} plan={plan} onRoad={onRoad} road={road} />)}
       {listing && chosen && <Checkpoints route={chosen} close={() => setListing(false)} onPoint={onPoint} />}
     </section>
   </>

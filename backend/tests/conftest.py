@@ -12,6 +12,7 @@ from django.core.cache import cache
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
 OSRM_URL_PREFIX = "https://router.project-osrm.org/route/v1/driving/"
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
+NWS_ALERTS_URL = "https://api.weather.gov/alerts/active"
 
 CHICAGO = {"lat": "41.8781", "lon": "-87.6298", "display_name": "Chicago, Cook County, Illinois, United States"}
 ST_LOUIS = {"lat": "38.6270", "lon": "-90.1994", "display_name": "St. Louis, Missouri, United States"}
@@ -113,7 +114,30 @@ def windy_west(lat: float, lon: float) -> float:
     return 50.0 if lon < WINDY_LON_THRESHOLD else 8.0
 
 
-def register_happy_path(rsps, wind_fn=None, osrm=None, rain=0.0, snow=0.0):
+def nws_alert_feature(alert_id="urn:test:1", event="High Wind Warning", severity="Severe"):
+    return {
+        "id": alert_id,
+        "properties": {
+            "id": alert_id, "event": event, "severity": severity,
+            "headline": f"{event} issued by NWS Test", "areaDesc": "Test County",
+            "onset": "2026-12-19T00:00:00-06:00", "ends": "2026-12-20T00:00:00-06:00",
+        },
+    }
+
+
+def nws_callback(alert_fn=None):
+    """NWS /alerts/active mock; ``alert_fn(lat, lon)`` returns the features for a point."""
+    alert_fn = alert_fn or (lambda lat, lon: [])
+
+    def _callback(request):
+        lat, lon = (float(v) for v in parse_qs(urlparse(request.url).query)["point"][0].split(","))
+        body = {"type": "FeatureCollection", "features": alert_fn(lat, lon)}
+        return 200, {"Content-Type": "application/geo+json"}, json.dumps(body)
+
+    return _callback
+
+
+def register_happy_path(rsps, wind_fn=None, osrm=None, rain=0.0, snow=0.0, alert_fn=None):
     def _geocode(request):
         q = parse_qs(urlparse(request.url).query)["q"][0].lower()
         hit = CHICAGO if "chicago" in q else ST_LOUIS if "louis" in q else None
@@ -128,3 +152,4 @@ def register_happy_path(rsps, wind_fn=None, osrm=None, rain=0.0, snow=0.0):
     rsps.add_callback(
         responses.GET, OPEN_METEO_URL, callback=open_meteo_callback(wind_fn, rain=rain, snow=snow)
     )
+    rsps.add_callback(responses.GET, NWS_ALERTS_URL, callback=nws_callback(alert_fn))

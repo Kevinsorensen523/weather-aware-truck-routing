@@ -5,6 +5,7 @@ Coordinates are ``(lat, lon)`` tuples in decimal degrees.
 from __future__ import annotations
 
 import math
+from bisect import bisect_right
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Sequence
@@ -76,6 +77,21 @@ def sample_checkpoints(coords: Sequence[LatLon], interval_miles: int) -> list[Ch
         target += interval_miles
     checkpoints.append(Checkpoint(lat=coords[-1][0], lon=coords[-1][1], mile=total))
     return checkpoints
+
+
+def point_at_mile(coords: Sequence[LatLon], mile: float) -> LatLon:
+    """The point ``mile`` miles along the line (clamped to its ends)."""
+    if not coords:
+        raise ValueError("Route geometry is empty.")
+    miles = cumulative_miles(coords)
+    if mile <= 0 or len(coords) == 1:
+        return coords[0]
+    if mile >= miles[-1]:
+        return coords[-1]
+    index = bisect_right(miles, mile) - 1
+    seg_len = miles[index + 1] - miles[index]
+    fraction = 0.0 if seg_len <= 0 else (mile - miles[index]) / seg_len
+    return _interpolate(coords[index], coords[index + 1], fraction)
 
 
 def eta_at_mile(

@@ -1,0 +1,101 @@
+import { useState } from 'react'
+import { AlertTriangle, BedDouble, Clock3, Coffee, Route as RouteIcon } from 'lucide-react'
+import { colors, duration, hoursLabel, localTime, majorRoads, unknown } from './planning.js'
+
+const dayTime = new Intl.DateTimeFormat('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+const severityRank = { Extreme: 0, Severe: 1, Moderate: 2, Minor: 3 }
+
+function miles(value) {
+  return Math.round(value).toLocaleString('en-US')
+}
+
+// Would leaving later be safer? The API re-ranks every route for each offset.
+export function Departures({ plan, replan }) {
+  const options = plan.departure_options ?? []
+  if (!options.length) return null
+  return <section className="departures" aria-labelledby="departures-title">
+    <h3 id="departures-title"><Clock3 size={16} />Departure time</h3>
+    <p>{plan.departure_advice}</p>
+    <ol>{options.map(option => {
+      const level = option.max_risk_level
+      return <li key={option.offset_hours} className={option.is_best ? 'best' : ''}>
+        <span className="offset">{option.offset_hours ? '+' + option.offset_hours + ' h' : 'Requested'}</span>
+        <span className="when">{dayTime.format(new Date(option.departure_datetime))}</span>
+        <span className="level" style={{ '--level': option.is_eligible ? colors[level?.level] ?? unknown : colors[4] }}>
+          {option.is_eligible ? 'Max ' + (level?.label ?? 'Unknown') : 'No Travel'}
+        </span>
+        <span className="detail">{option.label} · Severe {miles(option.severe_miles)} mi · High {miles(option.high_miles)} mi</span>
+        {option.is_best && option.offset_hours > 0 && replan &&
+          <button onClick={() => replan(localTime(new Date(option.departure_datetime)))}>Plan this</button>}
+      </li>
+    })}</ol>
+  </section>
+}
+
+// Official NWS alerts that are active now. Supplementary: they never change the ranking.
+export function Alerts({ route, status }) {
+  const alerts = [...(route.alerts ?? [])].sort((a, b) =>
+    (severityRank[a.severity] ?? 4) - (severityRank[b.severity] ?? 4))
+  if (status === 'unavailable' || status === 'partial') {
+    return <p className="alerts-note">
+      {status === 'partial' ? 'Some official NWS alerts could not be checked.' : 'Official NWS alerts are unavailable right now.'}
+    </p>
+  }
+  if (!alerts.length) return null
+  return <section className="alerts" aria-label={'Official weather alerts on ' + route.label}>
+    <h4><AlertTriangle size={15} />Active NWS alerts <small>now · not used for ranking</small></h4>
+    <ul>{alerts.map(alert => <li key={alert.id} className={'severity-' + alert.severity.toLowerCase()}>
+      <b>{alert.event}</b>
+      <span>{alert.from_mile === alert.to_mile ? 'near mile ' + miles(alert.from_mile)
+        : 'miles ' + miles(alert.from_mile) + '–' + miles(alert.to_mile)}
+        {alert.ends && ' · until ' + dayTime.format(new Date(alert.ends))}</span>
+      {alert.area && <small title={alert.area}>{alert.area}</small>}
+    </li>)}</ul>
+  </section>
+}
+
+// Where the time goes: driving at truck speed plus Hours-of-Service stops.
+export function Timing({ route, model }) {
+  const stops = route.rest_stops ?? []
+  if (route.driving_hours == null) return null
+  const stopHours = Math.max(route.duration_hours - route.driving_hours, 0)
+  return <section className="timing" aria-label={route.label + ' timing'}>
+    <p><b>{hoursLabel(route.driving_hours)}</b> driving
+      {stops.length > 0 && <> + <b>{duration(stopHours * 3600)}</b> in {stops.length} stop{stops.length > 1 ? 's' : ''}</>}
+    </p>
+    {stops.length > 0 && <ol>{stops.map(stop => <li key={stop.starts}>
+      {stop.kind === 'rest' ? <BedDouble size={14} /> : <Coffee size={14} />}
+      <span>{stop.kind === 'rest' ? '10-h rest' : '30-min break'} at mile {miles(stop.mile)}{stop.road && ' (' + stop.road + ')'}</span>
+      <small>{dayTime.format(new Date(stop.starts))}</small>
+    </li>)}</ol>}
+    <small className="model">ETAs use each road's speed, capped at {model?.truck_max_speed_mph ?? 65} mph for trucks
+      {model?.rest_breaks === false ? ', without rest stops' : ', plus FMCSA rest stops (30 min after 8 h, 10 h after 11 h driving)'}.
+      Weather is read at the forecast hour nearest each ETA.</small>
+  </section>
+}
+
+// The roads the route follows, in order. Choosing one highlights it on the map.
+export function RoadList({ route, onRoad, active }) {
+  const [all, setAll] = useState(false)
+  const roads = route.roads ?? []
+  if (!roads.length) return null
+  const major = majorRoads(roads)
+  const shown = all || !major.length ? roads : major
+  return <section className="roads" aria-labelledby={'roads-' + route.route_id}>
+    <h4 id={'roads-' + route.route_id}><RouteIcon size={15} />Roads on {route.label}</h4>
+    <ol>{shown.map(road => {
+      const current = active?.routeId === route.route_id && active.from_mile === road.from_mile
+      return <li key={road.from_mile + road.road}>
+        <button aria-pressed={current} onClick={() => onRoad(current ? null : { routeId: route.route_id, ...road })}>
+          <b>{road.road}</b>
+          <span>mi {miles(road.from_mile)}–{miles(road.to_mile)}</span>
+          <span className="len">{road.miles < 1 ? '<1' : miles(road.miles)} mi</span>
+          {road.names.length > 0 && <small>{road.names.join(' · ')}</small>}
+        </button>
+      </li>
+    })}</ol>
+    {major.length > 0 && major.length < roads.length && <button className="link" onClick={() => setAll(!all)}>
+      {all ? 'Show main roads only' : 'Show all ' + roads.length + ' roads and streets'}
+    </button>}
+  </section>
+}

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { Focus, Minus, Plus, X } from 'lucide-react'
 import L from 'leaflet'
 import { HeatmapLayer } from './HeatmapLayer.js'
-import { colors, levels, positionAlong, routeColors, truckProgress, unknown } from './planning.js'
+import { colors, levels, positionAlong, roadAt, routeColors, secondsAtHour, sliceAlong, tripKnots, truckAt, unknown } from './planning.js'
 import { Weather } from './Checkpoints.jsx'
 import Forecast from './Forecast.jsx'
 
@@ -64,6 +64,25 @@ function truckMarker() {
     .bindTooltip('', { direction: 'top', offset: [0, -24], className: 'truck-label' })
 }
 
+const TWEEN_MS = 650
+
+function truckLabel(route, hour, state) {
+  if (state.arrived) return route.label + ' · arrived'
+  if (state.stop) return route.label + ' · ' + (state.stop.kind === 'rest' ? '10-h rest' : '30-min break') + ' · mile ' + Math.round(state.mile)
+  const road = roadAt(route, state.mile)
+  return route.label + ' · +' + hour + 'h · mile ' + Math.round(state.mile) + (road ? ' · ' + road : '')
+}
+
+function stopMarker(stop) {
+  const rest = stop.kind === 'rest'
+  const icon = L.divIcon({ className: 'stop-marker' + (rest ? ' rest' : ''),
+    html: '<span>' + (rest ? '10h' : '30m') + '</span>', iconSize: [30, 18], iconAnchor: [15, 9] })
+  const when = new Date(stop.starts).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+  return L.marker([stop.lat, stop.lon], { icon, keyboard: false })
+    .bindTooltip((rest ? '10-hour off-duty rest' : '30-minute break') + ' · mile ' + Math.round(stop.mile)
+      + (stop.road ? ' on ' + stop.road : '') + ' · from ' + when, { direction: 'top', offset: [0, -8] })
+}
+
 function MapPopup({ map, focus, close }) {
   const [box] = useState(() => document.createElement('div'))
   const { point, route } = focus
@@ -86,7 +105,7 @@ function MapPopup({ map, focus, close }) {
   </div>, box)
 }
 
-export default function TripMap({ routes, selected, select, names, focus, close, onPoint, planId }) {
+export default function TripMap({ routes, selected, select, names, focus, close, onPoint, planId, highlight }) {
   const container = useRef(null)
   const map = useRef(null)
   const heatmap = useRef(null)
@@ -95,6 +114,7 @@ export default function TripMap({ routes, selected, select, names, focus, close,
   const [ready, setReady] = useState(false)
   const [hour, setHour] = useState(0)
   const truck = useRef(null)
+  const shown = useRef({ routeId: null, seconds: 0 })
 
   useLayoutEffect(() => {
     const instance = L.map(container.current, {
@@ -137,19 +157,65 @@ export default function TripMap({ routes, selected, select, names, focus, close,
     }
   }, [routes, selected])
 
-  // The truck shows where the selected route's vehicle is at the forecast hour.
+  // Rest stops of the selected route.
+  useEffect(() => {
+    const route = routes.find(r => r.route_id === selected)
+    if (!route?.rest_stops?.length) return
+    const group = L.layerGroup(route.rest_stops.map(stopMarker)).addTo(map.current)
+    return () => { group.remove() }
+  }, [routes, selected])
+
+  // A road chosen in the road list is highlighted along the real geometry.
+  useEffect(() => {
+    const route = routes.find(r => r.route_id === highlight?.routeId)
+    if (!route) return
+    const total = route.checkpoints.at(-1).mile || 1
+    const line = sliceAlong(route.geometry, highlight.from_mile / total, highlight.to_mile / total)
+    const layer = L.polyline(line, { color: '#ffe066', weight: 10, opacity: 0.85, interactive: false })
+      .bindTooltip(highlight.road, { permanent: true, direction: 'center', className: 'road-label' })
+      .addTo(map.current)
+    map.current.fitBounds(layer.getBounds(), { padding: [80, 80], maxZoom: 12 })
+    return () => { layer.remove() }
+  }, [routes, highlight])
+
+  // The truck shows where the selected route's vehicle is at the forecast hour. It glides
+  // between hours along the road (time-based, so it pauses during rest stops).
   useEffect(() => {
     const marker = truck.current
     const route = routes.find(r => r.route_id === selected) ?? routes[0]
     if (!route?.geometry?.length) { marker.remove(); return }
-    const { fraction, arrived } = truckProgress(route, hour)
-    const spot = positionAlong(route.geometry, fraction)
-    marker.setLatLng([spot.lat, spot.lon]).addTo(map.current)
-    marker.getElement()?.classList.toggle('westbound', spot.westbound)
-    marker.setTooltipContent(arrived ? route.label + ' · arrived' : route.label + ' · +' + hour + 'h')
-    // At hour 0 the truck sits on the origin, whose name label is already shown.
-    if (hour > 0 && !marker.isTooltipOpen()) marker.openTooltip()
-    if (hour === 0) marker.closeTooltip()
+    const knots = tripKnots(route)
+    const target = secondsAtHour(route, hour)
+    const from = shown.current.routeId === route.route_id ? shown.current.seconds : target
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const place = seconds => {
+      const state = truckAt(route, seconds, knots)
+      const spot = positionAlong(route.geometry, state.fraction)
+      marker.setLatLng([spot.lat, spot.lon]).addTo(map.current)
+      marker.getElement()?.classList.toggle('westbound', spot.westbound)
+      shown.current = { routeId: route.route_id, seconds }
+      return state
+    }
+    const finish = () => {
+      const state = place(target)
+      marker.setTooltipContent(truckLabel(route, hour, state))
+      // At hour 0 the truck sits on the origin, whose name label is already shown.
+      if (hour > 0 && !marker.isTooltipOpen()) marker.openTooltip()
+      if (hour === 0) marker.closeTooltip()
+    }
+    if (still || from === target) { finish(); return }
+    let frame
+    const began = performance.now()
+    const step = now => {
+      const t = Math.min((now - began) / TWEEN_MS, 1)
+      if (t >= 1) { finish(); return }
+      // Ease-out only, so a tween interrupted by the next hour (during playback) never stalls.
+      const eased = 1 - (1 - t) ** 3
+      place(from + (target - from) * eased)
+      frame = requestAnimationFrame(step)
+    }
+    frame = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(frame)
   }, [routes, selected, hour])
 
   return <section className="map-wrap" aria-label="Trip map">
