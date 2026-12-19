@@ -78,7 +78,7 @@ Stop with `Ctrl+C`, then `docker compose down`.
 
 The compose file uses a placeholder secret key for local review; export
 `DJANGO_SECRET_KEY` to override it. The live test server does not use Docker
-(see section 8).
+(see section 9).
 
 ### Manual setup
 
