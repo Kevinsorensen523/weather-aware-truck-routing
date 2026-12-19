@@ -11,14 +11,18 @@ from pathlib import Path
 from django.core.exceptions import ImproperlyConfigured
 from django.core.management.utils import get_random_secret_key
 
+from config.env import cache_config, load_dotenv, parse_bool
+
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Local development convenience: values in backend/.env fill in anything not
+# already exported. The real environment always wins; production sets its
+# variables through systemd and has no .env file.
+load_dotenv(BASE_DIR / ".env")
 
 
 def _env_bool(name: str, default: bool) -> bool:
-    raw = os.environ.get(name)
-    if raw is None:
-        return default
-    return raw.strip().lower() in {"1", "true", "yes", "on"}
+    return parse_bool(name, os.environ.get(name), default)
 
 
 def _env_list(name: str, default: str) -> list[str]:
@@ -35,7 +39,21 @@ def _env_float(name: str, default: float) -> float:
         raise ImproperlyConfigured(f"{name} must be a number, got {raw!r}") from exc
 
 
-DEBUG = _env_bool("DJANGO_DEBUG", True)
+def _env_int(name: str, default: int, minimum: int = 1) -> int:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ImproperlyConfigured(f"{name} must be an integer, got {raw!r}") from exc
+    if value < minimum:
+        raise ImproperlyConfigured(f"{name} must be >= {minimum}, got {value}")
+    return value
+
+
+# Off unless explicitly enabled, so a missing variable can never expose debug pages.
+DEBUG = _env_bool("DJANGO_DEBUG", False)
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 if not SECRET_KEY:
@@ -66,13 +84,9 @@ WSGI_APPLICATION = "config.wsgi.application"
 # The API is stateless: no models, no sessions, no database access.
 DATABASES: dict = {}
 
-CACHES = {
-    "default": {
-        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
-        "LOCATION": "weather-aware-truck-routing",
-        "TIMEOUT": 900,
-    }
-}
+# Optional REDIS_URL: one cache shared by every worker for upstream responses
+# and throttle counters. Without it each process keeps its own memory cache.
+CACHES = cache_config(os.environ.get("REDIS_URL"))
 
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "UTC"
@@ -92,7 +106,10 @@ REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
     "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.AnonRateThrottle"],
-    "DEFAULT_THROTTLE_RATES": {"anon": os.environ.get("API_THROTTLE_RATE", "30/min")},
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": os.environ.get("API_THROTTLE_RATE", "30/min"),
+        "places": os.environ.get("PLACES_THROTTLE_RATE", "60/min"),
+    },
     # Number of trusted reverse proxies in front of the app. 0 = ignore the
     # client-supplied X-Forwarded-For header so it cannot be used to dodge throttling.
     "NUM_PROXIES": int(os.environ.get("NUM_PROXIES", "0")),
@@ -105,9 +122,14 @@ ROUTING_SERVICES = {
         "GEOCODING_BASE_URL", "https://nominatim.openstreetmap.org"
     ),
     "GEOCODING_COUNTRY_CODES": os.environ.get("GEOCODING_COUNTRY_CODES", "us"),
+    "PLACES_BASE_URL": os.environ.get("PLACES_BASE_URL", "https://photon.komoot.io"),
     "OSRM_BASE_URL": os.environ.get("OSRM_BASE_URL", "https://router.project-osrm.org"),
     "OPEN_METEO_BASE_URL": os.environ.get("OPEN_METEO_BASE_URL", "https://api.open-meteo.com"),
     "HTTP_TIMEOUT_SECONDS": _env_float("HTTP_TIMEOUT_SECONDS", 10.0),
+    # Upper bound on concurrent Open-Meteo requests per plan (be polite to the public API).
+    "WEATHER_MAX_CONCURRENCY": _env_int("WEATHER_MAX_CONCURRENCY", 4),
+    # 300 checkpoints ~= 3,000 mi at a 10-mile interval.
+    "MAX_CHECKPOINTS_PER_ROUTE": _env_int("MAX_CHECKPOINTS_PER_ROUTE", 300, minimum=2),
     "HTTP_USER_AGENT": os.environ.get("HTTP_USER_AGENT", "weather-aware-truck-routing/1.0"),
 }
 

@@ -3,9 +3,12 @@ djangorestframework>=3.15,<4
 django-cors-headers>=4.4,<5
 requests>=2.32,<3
 gunicorn>=23,<28
+# Used only when REDIS_URL is set
+redis>=5,<8
 
 # Testing
 pytest>=8,<10
 pytest-django>=4.9,<5
 pytest-cov>=5,<8
 responses>=0.25,<1
+pytest-env>=1.1,<2

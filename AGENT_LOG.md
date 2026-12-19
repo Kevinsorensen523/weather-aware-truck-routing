@@ -47,6 +47,15 @@
 - Frontend (React/Vite/Leaflet) consuming `POST /api/routes/plan/`.
 - Confirm the full segment-mile and ranking rules against the original spec.
 
+### Integration check with Astra's frontend (read-only, 2026-12-19)
+- I read `feat/astra-ui-tests` without changing it (uncommitted `frontend/` in Astra's worktree). `node --test`: 5/5 pass.
+- A live request through the Vite proxy (:5173 → :8000) works. The UI reads `label`, `average_risk` (including null), `advisory`, `is_recommended`, `is_travelable`, `segment_miles`, `checkpoints[].risk.overall` (including null) and the 49-hour heatmap correctly, and it shows `error.message` / `error.details` from the envelope.
+- Suggestions sent to Astra (optional):
+  - Badge routes that cannot be recommended because of missing weather (`is_travelable` true, `average_risk` null).
+  - Name the field in validation messages.
+  - Skip the "Only N routes were available" suffix when it repeats the advisory.
+  - Align the README risk-color palette with the UI.
+
 ### 2026-12-19 — Test deployment and CI/CD (branch `ci/github-actions-deploy`)
 - Deployed `development` (f24ea62) to the test server at http://43.153.70.242:8000. Caddy serves the UI on :8000 and proxies `/api/` to gunicorn on 127.0.0.1:8100 (systemd `weather-routing`, `DJANGO_DEBUG=false`, secret key generated on the server, `NUM_PROXIES=1`).
 - Removed Kevin's earlier placeholder at Kevin's request (`python3 -m http.server 8000` and `~/test-app`). The existing Caddy `:80` site was left untouched; a backup is at `/etc/caddy/Caddyfile.bak`.
@@ -56,7 +65,45 @@
 - The deploy key is dedicated to CI and limited by `authorized_keys` to `deploy <sha>` for commits on `origin/production`.
 - Frontend files were not changed. The official frontend Dockerfile and Nginx config are still Codex's (A6). The CI frontend job only runs the existing npm scripts.
 
+### 2026-12-19 — Place autocomplete (branch `feat/places-autocomplete`)
+- New endpoint `GET /api/places/suggest/?q=&limit=`, using Photon because Nominatim's policy forbids autocomplete.
+  - US only. De-duplicated by label and by location (3 decimals).
+  - Ordered by name-prefix match, then type (city first).
+  - Metadata may be null; `lat` and `lon` are numbers.
+  - Cached 24 h; empty results are not cached.
+  - Own throttle scope `places` (60/min, `Retry-After` on 429), independent from route planning.
+- Contract approved by Astra. `POST /api/routes/plan/` is unchanged. Selected `"lat,lon"` values round-trip at full precision (tested).
+- Tests: `tests/test_places.py` (27 cases). Full suite 212 passed, 98% coverage. Live check against Photon OK.
+- Deployment: Caddy already proxies `/api/*`, so no server change is needed.
+
+### 2026-12-19 — C2: parallel weather and checkpoint cap (branch `perf/parallel-weather-checkpoint-cap`, stacked on #6)
+- The planner samples all routes first, enforces `MAX_CHECKPOINTS_PER_ROUTE` (default 300), then fetches weather for every route in one call over a shared window.
+- Batches run in parallel through a bounded `ThreadPoolExecutor` (`WEATHER_MAX_CONCURRENCY`, default 4). Order is preserved, and any failed batch fails the request in the usual envelope.
+- Over the cap: 422 `too_many_checkpoints`. The message suggests the smallest interval that fits, or says the trip is too long. `error.details.sampling_interval_miles` is set so the UI can highlight the field. The interval is never changed silently, and no weather call is made.
+- The 49-hour heatmap and all response fields are unchanged.
+- Tests: `tests/test_performance.py` covers order, bounded concurrency, real parallelism, batch failure, the single combined call, and the cap with and without a fitting interval. 220 passed, 98% coverage. Live LA → NY at 10 mi took about 6.2 s.
+
+### 2026-12-19 — C4: equivalent coordinates and log privacy (branch `fix/coordinate-equivalence-log-privacy`, stacked on #7)
+- Origin and destination are compared with `location_key()`. `"lat,lon"` inputs compare by value rounded to 5 decimals, so `"40,-100"` and `"40.0, -100.000"` are rejected as the same place. Names still compare case-insensitively with spaces collapsed. The error stays HTTP 400 `validation_error` with `non_field_errors`, and field errors are unchanged.
+- Service errors log only `code` plus a safe `log_context`, never the message or details. Unknown locations log a 12-character SHA-256 fingerprint (`query_sha256`). Upstream connection failures log the exception type only, because its text can include the query string.
+- API responses are unchanged; no fields were added or removed.
+- Tests: 8 new cases (coordinate equivalence, distinct nearby coordinates, no location text in logs, fingerprint stability). 228 passed, 98% coverage.
+
+### 2026-12-19 — C3: hardening (branch `chore/hardening-debug-redis`, stacked on #8)
+- `DJANGO_DEBUG` now defaults to `false`, and booleans are parsed strictly: a typo such as `ture` stops startup instead of silently changing the mode. Without a `DJANGO_SECRET_KEY` a non-debug server refuses to start.
+- Local development stays one step: `cp .env.example .env`. Settings load `backend/.env` without overriding exported variables (`config/env.py`, no new runtime dependency for this).
+- Optional `REDIS_URL` switches the default cache to Django's `RedisCache`, so upstream responses and DRF throttle counters are shared by all workers. Verified locally: four separate processes shared one `3/min` counter and the fourth got 429.
+- Tests run in production mode (`DJANGO_DEBUG=false`, fixed test-only key) through `pytest-env` in `pytest.ini`. New `tests/test_env.py`. 250 passed, 96% coverage including `config/`.
+- README env table, setup and limitations updated; `deploy/env.example` documents `REDIS_URL`. The server env already sets `DJANGO_DEBUG=false` and a secret, so deploys need no change. No API changes.
+
+### 2026-12-19 — CI2: Node 24 actions (PR #9)
+- `actions/checkout`, `actions/setup-python` and `actions/setup-node` moved to v7, which run on `node24` (checked in each release's `action.yml`). The Node 20 deprecation annotations are gone. Tested versions are unchanged: Python 3.12, Node 22.
+
 ## Codex (GPT-6.3 Astra) Log
+
+### 2026-12-19 — A1 browser guide cleanup
+
+Removed the orphaned Step 8 table from the root README and replaced the obsolete color codes with the risk names and colors used in the planner. Verified that the browser steps appear once. No API or application changes.
 
 ### 2026-12-19 — `feat/astra-ui-tests`
 
@@ -83,3 +130,11 @@ cases. No duplicate backend tests, new models or backend edits were needed.
 - OpenAI Codex implemented and tested the frontend, pushed commit
   [`6a13060`](https://github.com/Kevinsorensen523/weather-aware-truck-routing/commit/6a130600a9efcbeb47041fbda288235323817532)
   and opened PR #2 on the repository owner's behalf.
+
+### 2026-12-19 — A7 route planner redesign
+
+- Reworked the frontend around a dark map with an optional light theme, a mobile trip panel, a recommendation card, distance-based risk strips and playback controls. Updated the UI sections of the README.
+- Addressed C5 map resizing, keyboard access, weather drivers, Unknown legend, departure bounds and heatmap scaling. Retained the 90-second client timeout. The initial illustrative trip carries a Sample data label.
+- Integrated the US suggestions endpoint from PR #6. Confirmed full-precision coordinates and free text together on a live Chicago to St. Louis request. The plan contract is unchanged.
+- Verification passed for 11 client tests and the production build. Chrome checked 320–1440 px layouts, mobile touch, keyboard navigation, stale responses, 429 cooldown and resize behavior. A local 147-frame run covered all 49 hours at about 60 fps with the same map, canvas and path.
+- A1–A5 remain separate follow-ups. The PDF from the first UI release predates this layout.

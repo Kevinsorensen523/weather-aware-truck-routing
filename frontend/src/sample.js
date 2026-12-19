@@ -39,17 +39,24 @@ export function sampleTrip() {
   const routes = examples.map((trip, id) => {
     const checkpoints = trip.geometry.map(([lat, lon], index) => {
       const level = Number(trip.risk[index])
+      const rainLevel = [0, 0, 1, 2][level]
       const mile = Math.min(index * 50, trip.distance)
       return {
         lat, lon, index, mile, eta: at(mile / trip.distance * trip.minutes / 60),
-        risk: { overall: { level, label: levels[level] } },
+        risk: {
+          overall: { level, label: levels[level] },
+          wind: { level, label: levels[level] },
+          rain: { level: rainLevel, label: levels[rainLevel] },
+          snow: { level: 0, label: levels[0] },
+          drivers: level ? ['wind'] : [],
+        },
         weather: { wind_mph: winds[level] + index % 3, rain_in_hr: level * 0.09, snow_in_hr: 0 },
       }
     })
     return {
       route_id: id, label: 'Route ' + 'ABC'[id], is_travelable: true, is_recommended: id === 0,
       geometry: trip.geometry, summary: trip.summary, distance_miles: trip.distance,
-      duration_seconds: trip.minutes * 60, average_risk: trip.average,
+      arrival_eta: at(trip.minutes / 60), duration_seconds: trip.minutes * 60, average_risk: trip.average,
       segment_miles: { High: trip.high, Severe: trip.severe, Unknown: 0 },
       checkpoints,
       heatmap: {

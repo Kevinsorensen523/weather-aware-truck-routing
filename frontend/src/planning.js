@@ -1,6 +1,8 @@
+import { placeQuery } from './places.js'
+
 export const levels = ['Low', 'Moderate', 'High', 'Severe', 'No Travel']
-export const colors = ['#12a477', '#e7b123', '#f57b20', '#e33f50', '#812166']
-export const routeColors = ['#1662db', '#8751ce', '#137f93']
+export const colors = ['#36d6a2', '#f9cb54', '#ff893c', '#ff5364', '#da68ee']
+export const routeColors = ['#389bff', '#af91ff', '#42cddd']
 export const dateTime = new Intl.DateTimeFormat('en-US', {
   month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
 })
@@ -32,7 +34,7 @@ export async function planTrip(input, signal) {
   const response = await fetch('/api/routes/plan/', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
     body: JSON.stringify({
-      origin: input.origin.trim(), destination: input.destination.trim(),
+      origin: placeQuery(input.origin), destination: placeQuery(input.destination),
       departure_datetime: new Date(input.departure).toISOString(),
       load_weight_lb: Number(input.load), sampling_interval_miles: input.interval,
     }),
@@ -46,4 +48,25 @@ export async function planTrip(input, signal) {
     throw new Error(error?.message || 'The route service is unavailable. Please try again.')
   }
   return body.data
+}
+
+export const unknown = '#94a3b8'
+
+export function riskSegments(points) {
+  return points.slice(1).map((end, i) => {
+    const start = points[i]
+    const a = start.risk.overall?.level ?? -1
+    const b = end.risk.overall?.level ?? -1
+    return {
+      miles: end.mile - start.mile, from: start.mile, to: end.mile,
+      level: Math.max(a, b), point: a > b ? start : end,
+    }
+  })
+}
+
+export function departureWindow(now) {
+  return {
+    min: localTime(now),
+    max: localTime(new Date(now.getTime() + 7 * 86400000)),
+  }
 }

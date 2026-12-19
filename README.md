@@ -24,8 +24,10 @@ POST /api/routes/plan/
 
 | Path | Purpose |
 |---|---|
-| `frontend/src/main.jsx` | Trip form, API state, risk guide and route comparison |
-| `frontend/src/TripMap.jsx` | Leaflet routes, checkpoints, navigation and forecast controls |
+| `frontend/src/main.jsx` | Planner state, theme and risk guide |
+| `frontend/src/TripForm.jsx`, `PlaceField.jsx`, `places.js` | Trip inputs and US place suggestions |
+| `frontend/src/Routes.jsx`, `Checkpoints.jsx` | Route comparison, risk strips and accessible arrival forecasts |
+| `frontend/src/TripMap.jsx`, `Forecast.jsx` | Leaflet routes, checkpoints, navigation and forecast controls |
 | `frontend/src/HeatmapLayer.js` | Canvas overlay with reusable risk gradients |
 | `frontend/src/planning.js` | Request mapping and hourly forecast preparation |
 | `frontend/src/sample.js` | Illustrative trip for repeatable UI checks |
@@ -34,6 +36,7 @@ POST /api/routes/plan/
 | `backend/routing/views.py` | Thin controllers |
 | `backend/routing/exceptions.py` | Domain errors and the API-wide error envelope |
 | `backend/routing/services/geocoding.py` | Nominatim lookup, 24 h cache (failed lookups are not cached) |
+| `backend/routing/services/places.py` | Autocomplete via Photon (US only, de-duplicated, prefix and city matches first), 24 h cache |
 | `backend/routing/services/osrm.py` | Up to 3 route alternatives, 15 min cache |
 | `backend/routing/services/weather.py` | Open-Meteo, batches of 50 points per request, 30 min cache |
 | `backend/routing/services/geo_utils.py` | Haversine distance, checkpoint sampling, ETA |
@@ -53,8 +56,14 @@ cd backend
 python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+cp .env.example .env               # local settings, including DJANGO_DEBUG=true
 python manage.py runserver 8000
 ```
+
+`DJANGO_DEBUG` defaults to `false`. Without `backend/.env` (or exported
+variables) Django refuses to start, because a production-mode server needs
+`DJANGO_SECRET_KEY`. Settings read `backend/.env` automatically; variables
+already exported in the shell take precedence. `.env` is git-ignored.
 
 Leave Django running. In another terminal at the repository root, use Node.js 22.12 or newer and npm.
 
@@ -74,20 +83,28 @@ Django, which may use its upstream caches.
 Run `npm test` and `npm run build` in `frontend/` to check the client contract,
 forecast frames and production bundle.
 
-Configuration comes from environment variables. All are optional in development
-(see `backend/.env.example`).
+Configuration comes from environment variables or `backend/.env` (see
+`backend/.env.example`). Only `DJANGO_SECRET_KEY` is required, and only while
+`DJANGO_DEBUG` is `false`. Boolean values must be `true`/`false` (also
+`1`/`0`, `yes`/`no`, `on`/`off`); anything else stops startup with an error.
 
 | Variable | Default | Notes |
 |---|---|---|
-| `DJANGO_DEBUG` | `true` | Set to `false` in production |
-| `DJANGO_SECRET_KEY` | random per process | **Required** when `DJANGO_DEBUG=false` |
+| `DJANGO_DEBUG` | `false` | Set `true` only for local development (`.env.example` does) |
+| `DJANGO_SECRET_KEY` | none; random per process when debugging | **Required** when `DJANGO_DEBUG=false` |
+| `REDIS_URL` | unset | Optional `redis://`, `rediss://` or `unix://` URL. Shares the response cache and throttle counters across workers and servers. Unset means per-process memory |
+| `LOG_LEVEL` | `INFO` | Level for the `routing` logger |
 | `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1,testserver` | |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Vite dev server |
 | `API_THROTTLE_RATE` | `30/min` | Per client IP |
 | `NUM_PROXIES` | `0` | Number of trusted reverse proxies; `0` ignores `X-Forwarded-For` |
 | `HTTP_TIMEOUT_SECONDS` | `10` | Timeout for each upstream call |
 | `GEOCODING_COUNTRY_CODES` | `us` | Empty means worldwide |
-| `GEOCODING_BASE_URL`, `OSRM_BASE_URL`, `OPEN_METEO_BASE_URL` | public servers | |
+| `WEATHER_MAX_CONCURRENCY` | `4` | Maximum parallel Open-Meteo requests per plan |
+| `MAX_CHECKPOINTS_PER_ROUTE` | `300` | Above this, the plan returns 422 `too_many_checkpoints` (about 3,000 mi at 10 mi) |
+| `PLACES_THROTTLE_RATE` | `60/min` | Autocomplete limit per client IP, separate from route planning |
+| `HTTP_USER_AGENT` | `weather-aware-truck-routing/1.0` | Sent to every upstream service |
+| `GEOCODING_BASE_URL`, `PLACES_BASE_URL`, `OSRM_BASE_URL`, `OPEN_METEO_BASE_URL` | public servers | |
 
 ---
 
@@ -106,14 +123,20 @@ pytest
 Expected:
 
 ```
-tests/test_api.py ...............................                        [ 20%]
-tests/test_geo_utils.py ...................                              [ 32%]
-tests/test_risk_engine.py .............................................. [ 62%]
-................................                                         [ 83%]
-tests/test_services.py ............................                      [100%]
+tests/test_api.py ......................................                 [ 15%]
+tests/test_env.py ......................                                 [ 24%]
+tests/test_geo_utils.py ...................                              [ 31%]
+tests/test_performance.py ........                                       [ 34%]
+tests/test_places.py ...........................                         [ 45%]
+tests/test_risk_engine.py .............................................. [ 64%]
+.......................................................                  [ 86%]
+tests/test_services.py ...................................               [100%]
 
-============================= 185 passed in 0.5s ===============================
+============================= 250 passed in 0.6s ===============================
 ```
+
+Tests run with `DJANGO_DEBUG=false` and a fixed test-only secret key, set in
+`pytest.ini` through `pytest-env`, so no `.env` file is needed.
 
 Coverage:
 
@@ -130,7 +153,10 @@ The suite covers:
 | `test_risk_engine.py` | Every threshold and boundary for wind, rain and snow. Strict load cutoffs (30,000 vs 30,000.5 lb, 40,000 vs 40,000.5 lb). Overall risk is the highest condition. Segment-mile aggregation. Average risk. Each ranking criterion, including the case where average risk and Moderate miles disagree and the duration tie-break. Eligibility. The deciding criterion. |
 | `test_geo_utils.py` | Haversine distance (NYC→LA ≈ 2,445 mi). Checkpoints at 10, 25 and 50 mi, including origin and destination. Interpolation. ETA. |
 | `test_api.py` | Envelope and response shape, including `average_risk` and the advisory reason. A heavy load in high wind gives No Travel and the other route is recommended. A light load in the same wind gives Severe. All routes blocked gives no recommendation. Heatmap covers 0–48 h. Validation errors. 404, 422, 502 and 504 mapping. Caching. Throttle key cannot be spoofed. |
-| `test_services.py` | Parsing for Nominatim, OSRM and Open-Meteo. Batching. Null handling. Timeout and connection errors. Every advisory sentence. |
+| `test_services.py` | Parsing for Nominatim, OSRM and Open-Meteo. Batching. Null handling. Timeout and connection errors. Every advisory sentence. Log fingerprints and coordinate comparison. |
+| `test_places.py` | Autocomplete: US filtering, de-duplication, ranking, caching, validation and throttling. |
+| `test_performance.py` | Parallel weather batches (order, bounded concurrency, failure) and the checkpoint cap. |
+| `test_env.py` | DEBUG off by default, strict booleans, `REDIS_URL` cache selection, `.env` loading. |
 
 To run one group, for example: `pytest tests/test_risk_engine.py -k LoadOverride -v`.
 
@@ -282,11 +308,22 @@ Expected:
    a local ETA, 50 mph wind, 0.27 in/hr rain and 0 in/hr snow.
 3. Move the forecast from 0h to 48h. The colored overlay changes.
    Checkpoint dots, popups and rankings still describe the original arrival times.
-4. Choose a future local departure and click **Compare routes**.
+4. Select **Edit trip** or **New trip**. Type at least three letters in either
+   location field. Use the arrow keys and Enter to select a US suggestion,
+   or press Escape and submit free text. A selected place sends its full
+   coordinates. Editing the label clears the selection.
+   Choose a local departure within the next seven days and click **Compare routes**.
    The app converts local time to UTC. Check all available cards and the
    recommendation explanation. OSRM may provide fewer than three alternatives.
 5. Submit identical locations. Expect a validation message and no old recommendation.
    Choose **Load sample** to restore the example.
+
+For keyboard navigation, select a route and open its checkpoint list. Each
+entry shows the arrival forecast, condition levels and risk drivers. Use
+the arrow keys on a route’s risk strip and press Enter to inspect a segment.
+Resizing the window preserves the map view. **Fit all routes** restores the full
+trip. The forecast can play at 1×, 2× or 4×. Missing readings appear as Unknown
+and missing forecast cells are left off the heatmap.
 
 The map and its `HeatmapLayer` live in React refs. The client transposes the
 point-by-hour risk matrix once per plan. Slider movement schedules a canvas redraw
@@ -294,17 +331,9 @@ with the latest frame using `requestAnimationFrame`. Each known sample contribut
 a colored radial gradient. Higher risk draws last and missing samples are skipped.
 No API request, map rebuild or route redraw is needed to change forecast hours.
 
----|---|---|
-| Trip form | request body | Origin, destination, departure date and time, load (lb), and a 10/25/50 mi selector. Field errors come from `error.details[field]`. |
-| Advisory banner | `advisory`, `recommended_route_id` | Green when a route is recommended. Red "No Travel, delay departure" when it is `null`. |
-| Route cards (ranked) | `routes[]` | `label`, ★ when `is_recommended`, distance, `duration_hours`, `arrival_eta`, a `max_risk_level` badge, and a bar of `segment_miles` per level. Mark a card "Not travelable" when `is_travelable` is false. |
-| Map polylines | `geometry` | The recommended route bold and the others faded. Selecting a card highlights its route. |
-| Checkpoint markers | `checkpoints[]` | A dot colored by `risk.overall`. The popup shows mile, ETA, wind/rain/snow, and `drivers` (e.g. "wind"). |
-| Corridor heatmap | `heatmap` | A grid with points (mile) on the Y axis and hour offset 0–48 on the X axis, each cell colored by level. Shows when conditions along the corridor get worse or better. |
-
-Risk colors: Low = green `#2E7D32` · Moderate = yellow `#F9A825` · High = orange
-`#EF6C00` · Severe = red `#C62828` · No Travel = purple/black `#4A148C` ·
-Unknown = gray `#9E9E9E`.
+Check the map legend against the checkpoint labels. Low is green, Moderate
+is yellow, High is orange, Severe is red and No Travel is purple. Gray
+indicates missing weather.
 
 ---
 
@@ -316,12 +345,47 @@ All responses use one envelope: `{"success": bool, "data": object|null, "error":
 
 Returns `{"success": true, "data": {"status": "ok"}, "error": null}`.
 
+### `GET /api/places/suggest/?q=<text>&limit=5`
+
+Type-ahead suggestions for the origin and destination fields.
+
+| Param | Rules |
+|---|---|
+| `q` | 3–100 characters after trimming |
+| `limit` | 1–8 (default 5) |
+
+Results are US-only. Duplicates are removed by location, and results are
+ordered with name-prefix matches first, then cities before addresses. When a
+user picks a suggestion, send `"lat,lon"` as `origin` or `destination` in the
+plan request. The backend parses coordinates directly, at full precision, and
+skips geocoding.
+
+```json
+{"success": true, "error": null,
+ "data": {"query": "dallas tx",
+          "suggestions": [{"label": "Dallas, Texas, United States", "name": "Dallas",
+                           "city": "Dallas", "state": "Texas", "country": "United States",
+                           "lat": 32.7762719, "lon": -96.7968559, "type": "city"}]}}
+```
+
+- `name`, `city`, `state`, `country` and `type` may be `null`. `lat` and `lon` are always numbers.
+- No match returns `200` with `"suggestions": []`.
+- Errors:
+  - 400 `validation_error` (`error.details.q` or `error.details.limit`)
+  - 429 `throttled`, with a `Retry-After` header; this limit is separate from route planning
+  - 502 `upstream_unavailable`
+  - 504 `upstream_timeout`
+
+Public Nominatim forbids autocomplete, so suggestions come from
+[Photon](https://photon.komoot.io), which also uses OpenStreetMap data. The
+final geocoding of free text in `POST /api/routes/plan/` still uses Nominatim.
+
 ### `POST /api/routes/plan/`
 
 | Field | Type | Rules |
 |---|---|---|
 | `origin` | string | Required, 1–200 chars; a place name or `"lat,lon"` |
-| `destination` | string | Required, must differ from the origin |
+| `destination` | string | Required, must differ from the origin. Names compare case-insensitively with spaces collapsed; `"lat,lon"` inputs compare by value rounded to 5 decimals (about 1 m), so `"40,-100"` and `"40.0, -100.000"` are the same place (HTTP 400, `non_field_errors`) |
 | `departure_datetime` | ISO-8601 | From 1 h ago up to 7 days ahead; a value without a timezone is read as UTC |
 | `load_weight_lb` | number | 0 – 80,000 |
 | `sampling_interval_miles` | int | `10`, `25` or `50` (default `25`) |
@@ -336,6 +400,18 @@ Example advisories:
 - `Route A via I 55 is recommended: fewest Severe miles (0.0 mi vs 25.0 mi on Route B).`
 - `Route B is recommended: ties on Severe and High miles; lowest average risk (0.10 vs 1.00 on Route A).`
 - `Route A is recommended: it is the only eligible route. Not eligible: Route B (No Travel miles).`
+
+**Checkpoint cap.** If any route needs more than `MAX_CHECKPOINTS_PER_ROUTE`
+checkpoints, the plan fails before any weather call with HTTP 422. The sampling
+interval is never changed silently.
+
+```json
+{"success": false, "data": null,
+ "error": {"code": "too_many_checkpoints",
+           "message": "This route needs 412 checkpoints at 10 mi; the limit is 300. Choose 25 mi or a shorter trip.",
+           "details": {"sampling_interval_miles": ["This route needs 412 checkpoints at 10 mi; ..."],
+                       "max_checkpoints": 300, "required_checkpoints": 412}}}
+```
 
 Errors: 400 `validation_error` · 404 `not_found` · 405 `method_not_allowed` ·
 422 `location_not_found` / `no_route_found` · 429 `throttled` ·
@@ -406,11 +482,22 @@ with No Travel miles. Rank 1 is recommended only when it is eligible.
   to `label`.
 - **Usage limits:** Nominatim's usage policy allows 1 request per second, and
   the public OSRM and Open-Meteo servers are rate-limited. Responses are cached
-  in process memory (LocMemCache).
-- **Throttling:** the limit applies per process. With several workers, use a
-  shared cache such as Redis.
-- **Request time:** weather batches run one after another. A cross-country
-  route at a 10-mile interval can take several seconds.
+  in process memory (LocMemCache), or in Redis when `REDIS_URL` is set.
+- **Throttling:** without `REDIS_URL` the limit applies per process, so with
+  2 gunicorn workers a client can make up to twice the rate. Set `REDIS_URL`
+  to share one counter across every worker and server.
+- **Logging and privacy:** location text is never written to the server log.
+  An unknown location is logged as `location_not_found` with a 12-character
+  SHA-256 fingerprint (`query_sha256`) of the normalized text, and upstream
+  connection failures log only the error type, because the error text can
+  contain the request's query string. The API response still echoes the
+  location back to the client that sent it. Neither gunicorn nor Caddy writes
+  access logs in the provided deployment, so `?q=` autocomplete queries are
+  not recorded either.
+- **Request time:** checkpoints from every route share one weather window and
+  are fetched in parallel, in batches of 50 points with up to 4 requests in
+  flight. Los Angeles → New York at 10 mi (2 routes, about 560 checkpoints)
+  takes about 6 s end to end.
 
 ---
 

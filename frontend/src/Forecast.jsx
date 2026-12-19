@@ -1,0 +1,48 @@
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { CloudSun, Pause, Play } from 'lucide-react'
+import { dateTime, forecastFrames } from './planning.js'
+
+export default function Forecast({ routes, heatmap }) {
+  const [hour, setHour] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  const [speed, setSpeed] = useState(1)
+  const [visible, setVisible] = useState(true)
+  const frames = useMemo(() => forecastFrames(routes), [routes])
+  const time = dateTime.format(new Date(routes[0].heatmap.hours[hour]))
+
+  useLayoutEffect(() => {
+    heatmap.current.setPoints(visible ? frames[hour] : [])
+  }, [heatmap, frames, hour, visible])
+
+  useEffect(() => {
+    if (!playing) return
+    const timer = setInterval(() => setHour(value => (value + 1) % 49), 900 / speed)
+    return () => clearInterval(timer)
+  }, [playing, speed])
+
+  return <section className="forecast glass" aria-label="Weather forecast">
+    <div className="forecast-head">
+      <CloudSun size={20} /><strong>Weather forecast</strong>
+      <output htmlFor="forecast">+{hour}h</output>
+      <span>{time}</span>
+      <button type="button" role="switch" aria-checked={visible} aria-label="Weather heatmap"
+        onClick={() => { setVisible(!visible); setPlaying(false) }}>Heatmap<i /></button>
+    </div>
+    <div className="timeline">
+      <button className="play" aria-label={playing ? 'Pause forecast' : 'Play forecast'}
+        onClick={() => { setPlaying(!playing); setVisible(true) }}>
+        {playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
+      </button>
+      <div>
+        <input type="range" min="0" max="48" id="forecast" aria-label="Forecast hour"
+          aria-valuetext={'+' + hour + ' hours, ' + time}
+          value={hour} style={{ '--progress': hour / 48 * 100 + '%' }}
+          onChange={e => { setHour(+e.target.value); setPlaying(false); setVisible(true) }} />
+        <div className="ticks">{[0, 6, 12, 18, 24, 30, 36, 42, 48].map(h => <span key={h}>{h}h</span>)}</div>
+      </div>
+      <button className="speed" onClick={() => setSpeed(speed === 4 ? 1 : speed * 2)}
+        aria-label={'Playback speed ' + speed + 'x. Change speed'}>{speed}×</button>
+    </div>
+    <small>{frames[hour].length ? 'Missing forecasts are omitted.' : 'Weather unavailable for this hour.'} Checkpoints show risk at arrival.</small>
+  </section>
+}
