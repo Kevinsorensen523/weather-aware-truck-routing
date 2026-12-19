@@ -80,6 +80,13 @@
 - API responses are unchanged; no fields were added or removed.
 - Tests: 8 new cases (coordinate equivalence, distinct nearby coordinates, no location text in logs, fingerprint stability). 228 passed, 98% coverage.
 
+### 2026-12-19 — C3: hardening (branch `chore/hardening-debug-redis`, stacked on #8)
+- `DJANGO_DEBUG` now defaults to `false`, and booleans are parsed strictly: a typo such as `ture` stops startup instead of silently changing the mode. Without a `DJANGO_SECRET_KEY` a non-debug server refuses to start.
+- Local development stays one step: `cp .env.example .env`. Settings load `backend/.env` without overriding exported variables (`config/env.py`, no new runtime dependency for this).
+- Optional `REDIS_URL` switches the default cache to Django's `RedisCache`, so upstream responses and DRF throttle counters are shared by all workers. Verified locally: four separate processes shared one `3/min` counter and the fourth got 429.
+- Tests run in production mode (`DJANGO_DEBUG=false`, fixed test-only key) through `pytest-env` in `pytest.ini`. New `tests/test_env.py`. 250 passed, 96% coverage including `config/`.
+- README env table, setup and limitations updated; `deploy/env.example` documents `REDIS_URL`. The server env already sets `DJANGO_DEBUG=false` and a secret, so deploys need no change. No API changes.
+
 ## Codex (GPT-6.3 Astra) Log
 
 ### 2026-12-19 — `feat/astra-ui-tests`

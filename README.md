@@ -54,8 +54,14 @@ cd backend
 python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+cp .env.example .env               # local settings, including DJANGO_DEBUG=true
 python manage.py runserver 8000
 ```
+
+`DJANGO_DEBUG` defaults to `false`. Without `backend/.env` (or exported
+variables) Django refuses to start, because a production-mode server needs
+`DJANGO_SECRET_KEY`. Settings read `backend/.env` automatically; variables
+already exported in the shell take precedence. `.env` is git-ignored.
 
 Leave Django running. In another terminal at the repository root, use Node.js 22.12 or newer and npm.
 
@@ -75,13 +81,17 @@ Django, which may use its upstream caches.
 Run `npm test` and `npm run build` in `frontend/` to check the client contract,
 forecast frames and production bundle.
 
-Configuration comes from environment variables. All are optional in development
-(see `backend/.env.example`).
+Configuration comes from environment variables or `backend/.env` (see
+`backend/.env.example`). Only `DJANGO_SECRET_KEY` is required, and only while
+`DJANGO_DEBUG` is `false`. Boolean values must be `true`/`false` (also
+`1`/`0`, `yes`/`no`, `on`/`off`); anything else stops startup with an error.
 
 | Variable | Default | Notes |
 |---|---|---|
-| `DJANGO_DEBUG` | `true` | Set to `false` in production |
-| `DJANGO_SECRET_KEY` | random per process | **Required** when `DJANGO_DEBUG=false` |
+| `DJANGO_DEBUG` | `false` | Set `true` only for local development (`.env.example` does) |
+| `DJANGO_SECRET_KEY` | none; random per process when debugging | **Required** when `DJANGO_DEBUG=false` |
+| `REDIS_URL` | unset | Optional `redis://`, `rediss://` or `unix://` URL. Shares the response cache and throttle counters across workers and servers. Unset means per-process memory |
+| `LOG_LEVEL` | `INFO` | Level for the `routing` logger |
 | `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1,testserver` | |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Vite dev server |
 | `API_THROTTLE_RATE` | `30/min` | Per client IP |
@@ -91,6 +101,7 @@ Configuration comes from environment variables. All are optional in development
 | `WEATHER_MAX_CONCURRENCY` | `4` | Maximum parallel Open-Meteo requests per plan |
 | `MAX_CHECKPOINTS_PER_ROUTE` | `300` | Above this, the plan returns 422 `too_many_checkpoints` (about 3,000 mi at 10 mi) |
 | `PLACES_THROTTLE_RATE` | `60/min` | Autocomplete limit per client IP, separate from route planning |
+| `HTTP_USER_AGENT` | `weather-aware-truck-routing/1.0` | Sent to every upstream service |
 | `GEOCODING_BASE_URL`, `PLACES_BASE_URL`, `OSRM_BASE_URL`, `OPEN_METEO_BASE_URL` | public servers | |
 
 ---
@@ -110,14 +121,20 @@ pytest
 Expected:
 
 ```
-tests/test_api.py ...............................                        [ 20%]
-tests/test_geo_utils.py ...................                              [ 32%]
-tests/test_risk_engine.py .............................................. [ 62%]
-................................                                         [ 83%]
-tests/test_services.py ............................                      [100%]
+tests/test_api.py ......................................                 [ 15%]
+tests/test_env.py ......................                                 [ 24%]
+tests/test_geo_utils.py ...................                              [ 31%]
+tests/test_performance.py ........                                       [ 34%]
+tests/test_places.py ...........................                         [ 45%]
+tests/test_risk_engine.py .............................................. [ 64%]
+.......................................................                  [ 86%]
+tests/test_services.py ...................................               [100%]
 
-============================= 185 passed in 0.5s ===============================
+============================= 250 passed in 0.6s ===============================
 ```
+
+Tests run with `DJANGO_DEBUG=false` and a fixed test-only secret key, set in
+`pytest.ini` through `pytest-env`, so no `.env` file is needed.
 
 Coverage:
 
@@ -134,7 +151,10 @@ The suite covers:
 | `test_risk_engine.py` | Every threshold and boundary for wind, rain and snow. Strict load cutoffs (30,000 vs 30,000.5 lb, 40,000 vs 40,000.5 lb). Overall risk is the highest condition. Segment-mile aggregation. Average risk. Each ranking criterion, including the case where average risk and Moderate miles disagree and the duration tie-break. Eligibility. The deciding criterion. |
 | `test_geo_utils.py` | Haversine distance (NYC→LA ≈ 2,445 mi). Checkpoints at 10, 25 and 50 mi, including origin and destination. Interpolation. ETA. |
 | `test_api.py` | Envelope and response shape, including `average_risk` and the advisory reason. A heavy load in high wind gives No Travel and the other route is recommended. A light load in the same wind gives Severe. All routes blocked gives no recommendation. Heatmap covers 0–48 h. Validation errors. 404, 422, 502 and 504 mapping. Caching. Throttle key cannot be spoofed. |
-| `test_services.py` | Parsing for Nominatim, OSRM and Open-Meteo. Batching. Null handling. Timeout and connection errors. Every advisory sentence. |
+| `test_services.py` | Parsing for Nominatim, OSRM and Open-Meteo. Batching. Null handling. Timeout and connection errors. Every advisory sentence. Log fingerprints and coordinate comparison. |
+| `test_places.py` | Autocomplete: US filtering, de-duplication, ranking, caching, validation and throttling. |
+| `test_performance.py` | Parallel weather batches (order, bounded concurrency, failure) and the checkpoint cap. |
+| `test_env.py` | DEBUG off by default, strict booleans, `REDIS_URL` cache selection, `.env` loading. |
 
 To run one group, for example: `pytest tests/test_risk_engine.py -k LoadOverride -v`.
 
@@ -457,9 +477,10 @@ with No Travel miles. Rank 1 is recommended only when it is eligible.
   to `label`.
 - **Usage limits:** Nominatim's usage policy allows 1 request per second, and
   the public OSRM and Open-Meteo servers are rate-limited. Responses are cached
-  in process memory (LocMemCache).
-- **Throttling:** the limit applies per process. With several workers, use a
-  shared cache such as Redis.
+  in process memory (LocMemCache), or in Redis when `REDIS_URL` is set.
+- **Throttling:** without `REDIS_URL` the limit applies per process, so with
+  2 gunicorn workers a client can make up to twice the rate. Set `REDIS_URL`
+  to share one counter across every worker and server.
 - **Logging and privacy:** location text is never written to the server log.
   An unknown location is logged as `location_not_found` with a 12-character
   SHA-256 fingerprint (`query_sha256`) of the normalized text, and upstream
