@@ -201,6 +201,8 @@ def _checkpoint_json(index: int, result: CheckpointResult) -> dict[str, Any]:
             "wind_mph": None if sample is None else sample.wind_mph,
             "rain_in_hr": None if sample is None else sample.rain_in_hr,
             "snow_in_hr": None if sample is None else sample.snow_in_hr,
+            # Supplementary only: gusts never change the risk level or ranking.
+            "gust_mph": None if sample is None else sample.gust_mph,
             "forecast_time": None if sample is None else iso(sample.forecast_time),
         },
         "risk": {
