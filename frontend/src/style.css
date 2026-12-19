@@ -412,3 +412,19 @@ label.check small { display: block; color: var(--muted); font-weight: 450; font-
 /* Quick picks shown before typing */
 .suggest-group { display: block; padding: 8px 12px 3px; color: var(--muted); font-size: 11px; font-weight: 600;
   text-transform: uppercase; letter-spacing: .04em }
+
+.route-comparison { margin: 12px 0; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.route-comparison summary { cursor: pointer; padding: 12px; font-weight: 600; }
+.comparison-scroll { overflow-x: auto; padding: 0 12px; }
+.route-comparison table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.route-comparison caption { text-align: left; padding: 8px 0; color: var(--muted); }
+.route-comparison th, .route-comparison td { padding: 9px 6px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.route-comparison th { font-weight: 500; }
+.route-comparison small { display: block; color: var(--green); margin-top: 6px; }
+.route-comparison button { padding: 6px; border: 1px solid var(--border); border-radius: 6px; }
+.route-comparison button[aria-pressed="true"] { outline: 2px solid var(--green); outline-offset: 2px; }
+
+.hazard-ahead { display: grid; gap: 6px; padding: 10px; margin: 8px 0; border-left: 3px solid var(--hazard); border-radius: 6px; background: var(--field); font-size: 12px; }
+.hazard-ahead b { display: flex; align-items: center; gap: 6px; color: var(--hazard); }
+.hazard-ahead button { justify-self: start; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; margin-top: 4px; }
+.driver { max-height: calc(100% - 240px); overflow-y: auto; }

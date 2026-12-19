@@ -269,7 +269,7 @@ export default function TripMap({ routes, selected, select, names, focus, close,
     </div>
     {tileError && <small className="tile-error">Some map tiles are unavailable</small>}
     {ready && routes.length > 0 && <Forecast key={planId} routes={routes} heatmap={heatmap} onHour={setHour} />}
-    {follow && route && <DriverPanel route={route} hour={hour} onClose={() => setFollow(false)} />}
+    {follow && route && <DriverPanel route={route} hour={hour} onPoint={onPoint} onClose={() => setFollow(false)} />}
     {focus && <MapPopup map={map} focus={focus} close={close} />}
   </section>
 }

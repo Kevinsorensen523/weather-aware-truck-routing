@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import RouteComparison from './RouteComparison.jsx'
 import { CalendarDays, Check, ChevronRight, Clock3, Edit3, List, MapPin, Milestone, ShieldCheck, Weight } from 'lucide-react'
 import { colors, dateTime, duration, levels, riskSegments, routeColors, unknown } from './planning.js'
 import { placeLabel } from './places.js'
@@ -96,6 +97,7 @@ export default function Routes({ plan, input, selected, select, onPoint, edit, r
         advisory={plan.advisory} openList={() => setListing(true)} plan={plan} onRoad={onRoad} road={road} />)}
       {routes.length < 3 && <small className="fewer">{routes.length === 1 ? 'Only one reasonable route exists'
         : 'Only ' + routes.length + ' reasonable routes exist'} for this trip. The planner shows up to three; it does not invent detours.</small>}
+      {routes.length > 1 && <RouteComparison plan={plan} selected={selected} select={select} />}
       <Departures plan={plan} replan={replan} />
       {listing && chosen && <Checkpoints route={chosen} close={() => setListing(false)} onPoint={onPoint} />}
     </section>

@@ -5,6 +5,8 @@ time and expected weather at each checkpoint. The React and Leaflet planner
 shows the route ranking from Django REST Framework and a separate hourly
 forecast for the trip corridor. See [AGENT_LOG.md](AGENT_LOG.md) for the handoff.
 
+**Live demo:** https://skyhaul.kevinsorensen523.my.id
+
 ---
 
 ## 1. How it works
@@ -693,6 +695,7 @@ deploy, even without a bump.
 
 | Version | Release PR | Highlights |
 |---|---|---|
+| 1.4.0 | #44-#47 | Route weather comparison, upcoming hazard alerts while following, and HTTPS app domain |
 | 1.3.2 | #42 | Location fields offer recent places and popular truck hubs before typing |
 | 1.3.1 | #39 | Shorter route panel: cards first, timing, roads and departure time folded to one line; a note when fewer than three routes exist |
 | 1.3.0 | #37 | Follow-truck driver view; the forecast timeline grows with long trips (up to 120 h) |
@@ -712,13 +715,15 @@ deploy, even without a bump.
 
 ## 9. Deployment and CI/CD
 
-**Live test server:** http://43.153.70.242:8000. The UI is at `/` and the API at `/api/`.
+**Live test server:** https://skyhaul.kevinsorensen523.my.id (HTTPS, Let's Encrypt certificate renewed by Caddy). The same app also answers at http://43.153.70.242:8000. The UI is at `/` and the API at `/api/`.
 
 ### Server layout
 
 ```
-Internet ──► Caddy :8000 ─┬─ /api/*  ──► gunicorn 127.0.0.1:8100 (Django, systemd: weather-routing)
-                          └─ /*      ──► /srv/weather-routing/dist (Vite build, SPA fallback)
+Internet ──► Caddy ─┬─ skyhaul.kevinsorensen523.my.id (:443, :80 redirects to HTTPS)
+                    └─ :8000 (plain HTTP by IP)
+                         ├─ /api/*  ──► gunicorn 127.0.0.1:8100 (Django, systemd: weather-routing)
+                         └─ /*      ──► /srv/weather-routing/dist (Vite build, SPA fallback)
 ```
 
 | File in `deploy/` | Installed as | Purpose |

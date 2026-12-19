@@ -8,7 +8,7 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/**', route => route.abort())
   await page.goto('/')
   await page.getByRole('button', { name: 'View sample trip', exact: true }).click()
-  await expect(page.getByText('Recommended', { exact: true })).toBeVisible()
+  await expect(page.locator('.card').getByText('Recommended', { exact: true })).toBeVisible()
 })
 
 test('the truck follows the forecast hour on the selected route', async ({ page }) => {
@@ -105,4 +105,35 @@ test('follow mode keeps the truck centred and shows what comes next', async ({ p
   await page.getByRole('button', { name: 'Stop following the truck' }).click()
   await expect(panel).toHaveCount(0)
   await expect(follow).toHaveAttribute('aria-pressed', 'false')
+})
+
+test('comparison shows every route and selects an alternative', async ({ page }) => {
+  await page.locator('.route-comparison summary').click()
+  const comparison = page.getByRole('region', { name: 'Route comparison', exact: true })
+  await expect(comparison.getByRole('columnheader')).toHaveCount(4)
+  await expect(comparison.getByRole('rowheader')).toHaveText([
+    'Travel time', 'Distance', 'No Travel', 'Severe', 'High', 'Average risk', 'Unknown weather',
+  ])
+  const choice = comparison.getByRole('button', { name: 'Route B', exact: true })
+  await choice.click()
+  await expect(choice).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.card.selected')).toContainText('Route B')
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})
+
+test('follow mode shows the next hazardous checkpoint and opens its forecast', async ({ page }) => {
+  await page.locator('.route-button').filter({ hasText: 'Route B' }).click()
+  await page.getByRole('button', { name: 'Follow truck', exact: true }).click()
+  const hazard = page.getByRole('region', { name: 'Upcoming weather risk' })
+  await expect(hazard).toBeVisible()
+  await expect(hazard).toContainText('ahead')
+  await expect(hazard).toContainText('ETA')
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await hazard.getByRole('button', { name: 'View checkpoint', exact: true }).click()
+  await expect(page.locator('.point-popup')).toBeVisible()
+  await page.getByRole('button', { name: 'Close checkpoint' }).click()
+  await page.getByRole('slider', { name: 'Forecast hour' }).fill('14')
+  await expect(hazard).toHaveCount(0)
 })
