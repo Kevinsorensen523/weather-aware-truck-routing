@@ -419,3 +419,80 @@ with No Travel miles. Rank 1 is recommended only when it is eligible.
 - Branch from the latest `development`: `git checkout development && git pull origin development && git checkout -b feat/<name>`.
 - Never commit or push directly to `development` or `production`. Open a PR into `development`.
 - Use Conventional Commits (`feat:`, `fix:`, `test:`, `docs:` …).
+
+---
+
+## 8. Deployment and CI/CD
+
+**Live test server:** http://43.153.70.242:8000. The UI is at `/` and the API at `/api/`.
+
+### Server layout
+
+```
+Internet ──► Caddy :8000 ─┬─ /api/*  ──► gunicorn 127.0.0.1:8100 (Django, systemd: weather-routing)
+                          └─ /*      ──► /srv/weather-routing/dist (Vite build, SPA fallback)
+```
+
+| File in `deploy/` | Installed as | Purpose |
+|---|---|---|
+| `weather-routing.service` | `/etc/systemd/system/weather-routing.service` | gunicorn with 2 workers and a 120 s timeout |
+| `Caddyfile` | appended to `/etc/caddy/Caddyfile` | serves the UI and proxies `/api/` (120 s read timeout) |
+| `env.example` | `/etc/weather-routing/env` (`root:ubuntu`, mode 640) | `DJANGO_DEBUG=false`, a secret key generated on the server, `NUM_PROXIES=1` |
+| `remote-deploy.sh` | `/usr/local/bin/weather-routing-deploy` | checks out a commit from `production`, builds, and rolls back on failure |
+| `build.sh` | run from the repo checkout | pip install, `npm ci && npm run build`, atomic static swap, restart, health check |
+
+### Workflows (`.github/workflows/`)
+
+| Workflow | Trigger | What it does |
+|---|---|---|
+| `ci.yml` | PRs and pushes to `development` / `production` | Backend: pytest with coverage ≥ 80 %. Frontend: `npm ci`, `npm test`, `npm run build`. |
+| `deploy.yml` | push to `production`, or a manual run | Runs CI. If CI passes, SSHes to the server and runs `deploy <sha>`, then smoke-tests `/` and `/api/health/`. |
+
+**Release flow:**
+
+```
+feature branch ──PR──► development ──PR──► production ──(GitHub Actions)──► server
+```
+
+Every commit that reaches `production` is deployed automatically. If the
+build or health check fails, the server rolls back to the previous commit.
+
+### Deploy key and secrets
+
+The workflow uses a dedicated SSH key, not a personal one. On the server, that
+key is restricted in `~/.ssh/authorized_keys` with
+`restrict,command="DEPLOY_BRANCH=production /usr/local/bin/weather-routing-deploy"`.
+It can only run `deploy <40-char sha>` for a commit that is on
+`origin/production`, and it cannot open a shell.
+
+Repository secrets:
+
+| Secret | Value |
+|---|---|
+| `DEPLOY_HOST` | server IP |
+| `DEPLOY_USER` | `ubuntu` |
+| `DEPLOY_SSH_KEY` | private key of the dedicated deploy key |
+| `DEPLOY_KNOWN_HOSTS` | `ssh-keyscan` output for the server (pins the host key) |
+
+### Manual operations (on the server)
+
+```bash
+sudo systemctl status weather-routing         # backend status
+sudo journalctl -u weather-routing -f         # backend logs
+sudo systemctl reload caddy                   # after editing /etc/caddy/Caddyfile
+SSH_ORIGINAL_COMMAND="deploy $(git -C ~/weather-aware-truck-routing rev-parse origin/production)" \
+  DEPLOY_BRANCH=production weather-routing-deploy   # redeploy the current production commit
+```
+
+### First-time setup on a new Ubuntu server
+
+1. Install the system packages: `sudo apt install python3-venv rsync caddy nodejs`.
+2. Clone the repo to `~/weather-aware-truck-routing`.
+3. Create `/etc/weather-routing/env` from `deploy/env.example`. Generate the
+   secret key with `python3 -c "import secrets; print(secrets.token_urlsafe(50))"`.
+4. Install the systemd unit, the Caddy block and the deploy command as listed in
+   the table above. Then run `sudo systemctl daemon-reload` and
+   `sudo systemctl enable weather-routing`.
+5. Run `bash deploy/build.sh` from the repo root, then `sudo systemctl reload caddy`.
+6. Add the deploy key's public key to `~/.ssh/authorized_keys` with the
+   restriction shown above, and set the four repository secrets.
