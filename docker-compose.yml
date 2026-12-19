@@ -1,0 +1,45 @@
+# One-command local run for reviewers:  docker compose up --build
+# Then open http://localhost:8080  (UI at /, API at /api/).
+#
+# The production server does not use this file; it deploys with deploy/.
+# Ownership: backend + compose = Claude; frontend/Dockerfile + Nginx = Codex.
+
+services:
+  backend:
+    build: ./backend
+    environment:
+      # Production-like settings. The key below is for local review only;
+      # set DJANGO_SECRET_KEY in your shell to override it.
+      DJANGO_DEBUG: "false"
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-local-docker-review-only-not-a-real-secret}
+      # Add your LAN IP or host name here to open the app from another device.
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-backend,localhost,127.0.0.1}
+      # Nginx in the frontend container is the one trusted proxy.
+      NUM_PROXIES: "1"
+      # Shared cache and throttle counters for both gunicorn workers.
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  frontend:
+    # Built from frontend/Dockerfile (Codex): static build served by Nginx on
+    # port 80, proxying /api/ to http://backend:8000.
+    build: ./frontend
+    ports:
+      - "${APP_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped

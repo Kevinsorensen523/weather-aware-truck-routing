@@ -1,0 +1,13 @@
+# Keep local state and secrets out of the image. backend/.env would otherwise
+# switch the container to DEBUG and override the compose settings.
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+Dockerfile
+.dockerignore
+# Never bake local env files into an image.
+.env*
+!.env.example
