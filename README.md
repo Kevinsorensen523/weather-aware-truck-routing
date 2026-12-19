@@ -447,6 +447,8 @@ Expected:
 11. Plan a trip longer than 48 h (for example Chicago, IL → Seattle, WA). The
     slider runs to the arrival (0–72 h for that trip), so the truck can be
     followed all the way.
+12. Refresh the page while a trip is shown. The same trip and routes come back
+    without a new request. A new tab still opens on the first screen.
 
 For keyboard navigation, select a route and open its checkpoint list. Each
 entry shows the arrival forecast, condition levels and risk drivers. Use
