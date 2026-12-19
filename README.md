@@ -109,8 +109,9 @@ npm run dev
 Open [the planner](http://127.0.0.1:5173/). Vite forwards `/api/` to
 `http://127.0.0.1:8000`. A production host must forward that path to Django
 and serve the built files from `frontend/dist/`. The basemap uses OpenStreetMap
-tiles and requires internet access. The initial sample trip uses illustrative
-geometry and weather. **Compare routes** always requests a fresh plan from
+tiles and requires internet access. The first screen shows a short loader, then
+asks for a trip; it never shows sample data on its own. **View sample trip**
+loads an example with illustrative geometry and weather, labelled as a sample. **Compare routes** always requests a fresh plan from
 Django, which may use its upstream caches.
 
 Run `npm test` and `npm run build` in `frontend/` to check the client contract,
@@ -379,7 +380,9 @@ Expected:
 
 ### Step 8 — Check the planner in a browser
 
-1. Load the sample. Route A should be recommended with zero Severe and High miles.
+1. Open the planner. A loader appears briefly, then the panel reads **Plan a
+   weather-aware truck trip** with no routes on the map. Choose **View sample
+   trip**: a gold note says the weather is illustrative. Route A should be recommended with zero Severe and High miles.
    Select Route B. Its line thickens while A retains the recommendation.
 2. Click the red checkpoint on Route C at mile 400. Expect Severe risk,
    a local ETA, 50 mph wind, 0.27 in/hr rain and 0 in/hr snow.
@@ -659,6 +662,7 @@ deploy, even without a bump.
 
 | Version | Release PR | Highlights |
 |---|---|---|
+| 1.2.2 | #35 | Opening loader; the first screen asks for a trip instead of showing sample data |
 | 1.2.1 | #33 | Map legend explains the `30m` break and `10h` rest pills |
 | 1.2.0 | #30, #31 | Truck ETA timeline (per-road speed, 65 mph cap, FMCSA rest stops), road list with map highlight, smooth truck, departure-time advice, NWS alerts, greyed driven road, version in the header |
 | 1.1.0 | #28 | Docker setup, outage handling, wind gusts, real-road sample, app icon and truck marker |

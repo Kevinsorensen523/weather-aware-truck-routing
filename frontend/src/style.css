@@ -361,3 +361,15 @@ label.check small { display: block; color: var(--muted); font-weight: 450; font-
 .stop-pill { display: inline-block; width: 30px; text-align: center; border-radius: 9px; background: #ffce78;
   color: #071424; font: 700 10.5px/16px Inter, sans-serif; border: 1px solid #071424 }
 .stop-pill.rest { background: #af91ff }
+
+/* First screen and sample label */
+.welcome { display: grid; gap: 10px; align-content: start }
+.welcome h2 { font-size: 20px; line-height: 1.3 }
+.welcome p { margin: 2px 0 8px }
+.welcome button { justify-content: center; min-height: 40px }
+.welcome small { color: var(--muted); font-size: 12px }
+.sample-note { display: flex; align-items: center; gap: 8px; margin: 14px 20px 0; padding: 9px 12px; font-size: 12.5px;
+  color: var(--gold); border: 1px solid color-mix(in srgb,var(--gold) 28%,transparent);
+  background: color-mix(in srgb,var(--gold) 8%,transparent); border-radius: 10px }
+.sample-note span { flex: 1; color: var(--text) }
+.sample-note button { color: var(--accent); font-size: 12.5px; padding: 0; white-space: nowrap }

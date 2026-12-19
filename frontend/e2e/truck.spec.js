@@ -7,6 +7,7 @@ test.beforeEach(async ({ page }) => {
   }))
   await page.route('**/api/**', route => route.abort())
   await page.goto('/')
+  await page.getByRole('button', { name: 'View sample trip', exact: true }).click()
   await expect(page.getByText('Recommended', { exact: true })).toBeVisible()
 })
 
