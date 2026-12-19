@@ -35,6 +35,19 @@ def _env_float(name: str, default: float) -> float:
         raise ImproperlyConfigured(f"{name} must be a number, got {raw!r}") from exc
 
 
+def _env_int(name: str, default: int, minimum: int = 1) -> int:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ImproperlyConfigured(f"{name} must be an integer, got {raw!r}") from exc
+    if value < minimum:
+        raise ImproperlyConfigured(f"{name} must be >= {minimum}, got {value}")
+    return value
+
+
 DEBUG = _env_bool("DJANGO_DEBUG", True)
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
@@ -112,6 +125,10 @@ ROUTING_SERVICES = {
     "OSRM_BASE_URL": os.environ.get("OSRM_BASE_URL", "https://router.project-osrm.org"),
     "OPEN_METEO_BASE_URL": os.environ.get("OPEN_METEO_BASE_URL", "https://api.open-meteo.com"),
     "HTTP_TIMEOUT_SECONDS": _env_float("HTTP_TIMEOUT_SECONDS", 10.0),
+    # Upper bound on concurrent Open-Meteo requests per plan (be polite to the public API).
+    "WEATHER_MAX_CONCURRENCY": _env_int("WEATHER_MAX_CONCURRENCY", 4),
+    # 300 checkpoints ~= 3,000 mi at a 10-mile interval.
+    "MAX_CHECKPOINTS_PER_ROUTE": _env_int("MAX_CHECKPOINTS_PER_ROUTE", 300, minimum=2),
     "HTTP_USER_AGENT": os.environ.get("HTTP_USER_AGENT", "weather-aware-truck-routing/1.0"),
 }
 

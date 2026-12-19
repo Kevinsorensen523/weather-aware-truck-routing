@@ -8,8 +8,16 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional, Sequence, TypeVar
 
+from django.conf import settings
+
+from routing.exceptions import TooManyCheckpoints
 from routing.services import geocoding, osrm, weather
-from routing.services.geo_utils import TimedCheckpoint, attach_etas, sample_checkpoints
+from routing.services.geo_utils import (
+    ALLOWED_SAMPLING_INTERVALS_MILES,
+    TimedCheckpoint,
+    attach_etas,
+    sample_checkpoints,
+)
 from routing.services.risk_engine import (
     CRITERION_AVERAGE,
     CRITERION_HIGH,
@@ -108,14 +116,39 @@ def _build_heatmap(
     }
 
 
-def _analyze_route(option: osrm.RouteOption, request: PlanRequest) -> RouteAnalysis:
-    departure = request.departure_datetime
-    checkpoints = sample_checkpoints(option.coordinates, request.sampling_interval_miles)
-    timed = attach_etas(checkpoints, departure, option.duration_seconds)
-    window_start = weather.floor_hour(departure)
-    window_end = max(window_start + timedelta(hours=HEATMAP_HOURS), timed[-1].eta + timedelta(hours=1))
-    series = weather.fetch_hourly_forecasts([(c.lat, c.lon) for c in timed], window_start, window_end)
+def _check_checkpoint_cap(options: Sequence[osrm.RouteOption], counts: Sequence[int], interval: int) -> None:
+    cap = settings.ROUTING_SERVICES["MAX_CHECKPOINTS_PER_ROUTE"]
+    required = max(counts)
+    if required <= cap:
+        return
+    longest = options[counts.index(required)]
+    fitting = [
+        i for i in ALLOWED_SAMPLING_INTERVALS_MILES
+        if i > interval and len(sample_checkpoints(longest.coordinates, i)) <= cap
+    ]
+    if fitting:
+        message = (
+            f"This route needs {required} checkpoints at {interval} mi; the limit is {cap}. "
+            f"Choose {fitting[0]} mi or a shorter trip."
+        )
+    else:
+        message = (
+            f"This route is too long to analyze: it needs {required} checkpoints at {interval} mi "
+            f"and the limit is {cap}. Choose a shorter trip."
+        )
+    raise TooManyCheckpoints(
+        message,
+        {"sampling_interval_miles": [message], "max_checkpoints": cap, "required_checkpoints": required},
+    )
 
+
+def _analyze_route(
+    option: osrm.RouteOption,
+    timed: Sequence[TimedCheckpoint],
+    series: Sequence[weather.HourlySeries],
+    window_start: datetime,
+    request: PlanRequest,
+) -> RouteAnalysis:
     results = []
     for checkpoint, point_series in zip(timed, series):
         sample = point_series.at(checkpoint.eta)
@@ -127,6 +160,33 @@ def _analyze_route(option: osrm.RouteOption, request: PlanRequest) -> RouteAnaly
         segment_miles=aggregate_segment_miles([(r.checkpoint.mile, r.risk.overall) for r in results]),
         heatmap=_build_heatmap(timed, series, window_start, request.load_weight_lb),
     )
+
+
+def _analyze_routes(options: Sequence[osrm.RouteOption], request: PlanRequest) -> dict[int, RouteAnalysis]:
+    """Sample every route, enforce the checkpoint cap, then fetch all weather in one parallel call."""
+    timed_by_route = [
+        attach_etas(
+            sample_checkpoints(option.coordinates, request.sampling_interval_miles),
+            request.departure_datetime,
+            option.duration_seconds,
+        )
+        for option in options
+    ]
+    _check_checkpoint_cap(options, [len(t) for t in timed_by_route], request.sampling_interval_miles)
+
+    window_start = weather.floor_hour(request.departure_datetime)
+    last_eta = max(t[-1].eta for t in timed_by_route)
+    window_end = max(window_start + timedelta(hours=HEATMAP_HOURS), last_eta + timedelta(hours=1))
+    points = [(c.lat, c.lon) for timed in timed_by_route for c in timed]
+    all_series = weather.fetch_hourly_forecasts(points, window_start, window_end)
+
+    analyses: dict[int, RouteAnalysis] = {}
+    offset = 0
+    for option, timed in zip(options, timed_by_route):
+        series = all_series[offset : offset + len(timed)]
+        offset += len(timed)
+        analyses[option.route_id] = _analyze_route(option, timed, series, window_start, request)
+    return analyses
 
 
 def _checkpoint_json(index: int, result: CheckpointResult) -> dict[str, Any]:
@@ -217,7 +277,7 @@ def plan_routes(request: PlanRequest) -> dict[str, Any]:
     origin = geocoding.geocode(request.origin)
     destination = geocoding.geocode(request.destination)
     options = osrm.fetch_routes(origin, destination)
-    analyses = {option.route_id: _analyze_route(option, request) for option in options}
+    analyses = _analyze_routes(options, request)
 
     ranked = rank_routes(
         [

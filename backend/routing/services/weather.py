@@ -7,9 +7,12 @@ hourly values are totals for the preceding hour, i.e. already per-hour rates.
 from __future__ import annotations
 
 from bisect import bisect_left
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Sequence
+
+from django.conf import settings
 
 from routing.exceptions import UpstreamUnavailable
 from routing.services.geo_utils import LatLon
@@ -116,8 +119,21 @@ def _fetch_batch(points: Sequence[LatLon], start: datetime, end: datetime) -> li
 def fetch_hourly_forecasts(
     points: Sequence[LatLon], start: datetime, end: datetime
 ) -> list[HourlySeries]:
-    """Hourly series covering ``[start, end]`` for each point (same order as ``points``)."""
-    series: list[HourlySeries] = []
-    for offset in range(0, len(points), MAX_POINTS_PER_REQUEST):
-        series.extend(_fetch_batch(points[offset : offset + MAX_POINTS_PER_REQUEST], start, end))
-    return series
+    """Hourly series covering ``[start, end]`` for each point (same order as ``points``).
+
+    Batches of ``MAX_POINTS_PER_REQUEST`` points are fetched concurrently, with at
+    most ``WEATHER_MAX_CONCURRENCY`` requests in flight. Any failed batch fails
+    the whole call.
+    """
+    batches = [
+        points[offset : offset + MAX_POINTS_PER_REQUEST]
+        for offset in range(0, len(points), MAX_POINTS_PER_REQUEST)
+    ]
+    if not batches:
+        return []
+    if len(batches) == 1:
+        return _fetch_batch(batches[0], start, end)
+    workers = min(settings.ROUTING_SERVICES["WEATHER_MAX_CONCURRENCY"], len(batches))
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="open-meteo") as pool:
+        results = list(pool.map(lambda batch: _fetch_batch(batch, start, end), batches))
+    return [series for batch in results for series in batch]

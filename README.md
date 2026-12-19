@@ -88,6 +88,8 @@ Configuration comes from environment variables. All are optional in development
 | `NUM_PROXIES` | `0` | Number of trusted reverse proxies; `0` ignores `X-Forwarded-For` |
 | `HTTP_TIMEOUT_SECONDS` | `10` | Timeout for each upstream call |
 | `GEOCODING_COUNTRY_CODES` | `us` | Empty means worldwide |
+| `WEATHER_MAX_CONCURRENCY` | `4` | Maximum parallel Open-Meteo requests per plan |
+| `MAX_CHECKPOINTS_PER_ROUTE` | `300` | Above this, the plan returns 422 `too_many_checkpoints` (about 3,000 mi at 10 mi) |
 | `PLACES_THROTTLE_RATE` | `60/min` | Autocomplete limit per client IP, separate from route planning |
 | `GEOCODING_BASE_URL`, `PLACES_BASE_URL`, `OSRM_BASE_URL`, `OPEN_METEO_BASE_URL` | public servers | |
 
@@ -374,6 +376,18 @@ Example advisories:
 - `Route B is recommended: ties on Severe and High miles; lowest average risk (0.10 vs 1.00 on Route A).`
 - `Route A is recommended: it is the only eligible route. Not eligible: Route B (No Travel miles).`
 
+**Checkpoint cap.** If any route needs more than `MAX_CHECKPOINTS_PER_ROUTE`
+checkpoints, the plan fails before any weather call with HTTP 422. The sampling
+interval is never changed silently.
+
+```json
+{"success": false, "data": null,
+ "error": {"code": "too_many_checkpoints",
+           "message": "This route needs 412 checkpoints at 10 mi; the limit is 300. Choose 25 mi or a shorter trip.",
+           "details": {"sampling_interval_miles": ["This route needs 412 checkpoints at 10 mi; ..."],
+                       "max_checkpoints": 300, "required_checkpoints": 412}}}
+```
+
 Errors: 400 `validation_error` · 404 `not_found` · 405 `method_not_allowed` ·
 422 `location_not_found` / `no_route_found` · 429 `throttled` ·
 502 `upstream_unavailable` · 504 `upstream_timeout`.
@@ -446,8 +460,10 @@ with No Travel miles. Rank 1 is recommended only when it is eligible.
   in process memory (LocMemCache).
 - **Throttling:** the limit applies per process. With several workers, use a
   shared cache such as Redis.
-- **Request time:** weather batches run one after another. A cross-country
-  route at a 10-mile interval can take several seconds.
+- **Request time:** checkpoints from every route share one weather window and
+  are fetched in parallel, in batches of 50 points with up to 4 requests in
+  flight. Los Angeles → New York at 10 mi (2 routes, about 560 checkpoints)
+  takes about 6 s end to end.
 
 ---
 
