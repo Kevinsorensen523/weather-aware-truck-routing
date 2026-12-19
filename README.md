@@ -78,7 +78,7 @@ Stop with `Ctrl+C`, then `docker compose down`.
 
 The compose file uses a placeholder secret key for local review; export
 `DJANGO_SECRET_KEY` to override it. The live test server does not use Docker
-(see section 8).
+(see section 9).
 
 ### Manual setup
 
@@ -149,6 +149,7 @@ Configuration comes from environment variables or `backend/.env` (see
 | `MAX_CHECKPOINTS_PER_ROUTE` | `300` | Above this, the plan returns 422 `too_many_checkpoints` (about 3,000 mi at 10 mi) |
 | `PLACES_THROTTLE_RATE` | `60/min` | Autocomplete limit per client IP, separate from route planning |
 | `HTTP_USER_AGENT` | `weather-aware-truck-routing/1.0` | Sent to every upstream service |
+| `APP_COMMIT` | read from `.git` | Commit shown in `/api/health/` and the header; set it where there is no git checkout |
 | `TRUCK_MAX_SPEED_MPH` | `65` | ETAs slow any faster stretch of the car-profile route to this speed |
 | `ALERTS_ENABLED` | `true` | Look up active NWS alerts along each route; `false` skips the calls |
 | `ALERTS_TIMEOUT_SECONDS` | `5` | Timeout for each NWS call (a failure never fails the plan) |
@@ -227,8 +228,11 @@ curl -s localhost:8000/api/health/
 Expected:
 
 ```json
-{"success":true,"data":{"status":"ok"},"error":null}
+{"success":true,"data":{"status":"ok","version":"1.2.0","commit":"2852b6c"},"error":null}
 ```
+
+`version` comes from `backend/VERSION`; `commit` is the deployed git commit
+(`unknown` without a git checkout, e.g. in Docker, unless `APP_COMMIT` is set).
 
 ### Step 4: Plan a route (live, real weather)
 
@@ -433,7 +437,8 @@ All responses use one envelope: `{"success": bool, "data": object|null, "error":
 
 ### `GET /api/health/`
 
-Returns `{"success": true, "data": {"status": "ok"}, "error": null}`.
+Returns `{"success": true, "data": {"status": "ok", "version": "1.2.0", "commit": "2852b6c"}, "error": null}`.
+The UI header shows the same values, e.g. `v1.2.0 · 2852b6c`, so every deploy is visible.
 
 ### `GET /api/places/suggest/?q=<text>&limit=5`
 
@@ -646,7 +651,19 @@ with No Travel miles. Rank 1 is recommended only when it is eligible.
 
 ---
 
-## 7. Git workflow
+## 7. Versions
+
+The release number lives in `backend/VERSION`; bump it in the PR that goes to
+`production` (MAJOR.MINOR.PATCH). The commit next to it changes on every
+deploy, even without a bump.
+
+| Version | Release PR | Highlights |
+|---|---|---|
+| 1.2.0 | #30, #31 | Truck ETA timeline (per-road speed, 65 mph cap, FMCSA rest stops), road list with map highlight, smooth truck, departure-time advice, NWS alerts, greyed driven road, version in the header |
+| 1.1.0 | #28 | Docker setup, outage handling, wind gusts, real-road sample, app icon and truck marker |
+| 1.0.0 | #21 and earlier | Route planner, risk engine, ranking, heatmap, autocomplete, deploy pipeline |
+
+## 8. Git workflow
 
 - Branch from the latest `development`: `git checkout development && git pull origin development && git checkout -b feat/<name>`.
 - Never commit or push directly to `development` or `production`. Open a PR into `development`.
@@ -654,7 +671,7 @@ with No Travel miles. Rank 1 is recommended only when it is eligible.
 
 ---
 
-## 8. Deployment and CI/CD
+## 9. Deployment and CI/CD
 
 **Live test server:** http://43.153.70.242:8000. The UI is at `/` and the API at `/api/`.
 
