@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import RouteComparison from './RouteComparison.jsx'
 import { CalendarDays, Check, ChevronRight, Clock3, Edit3, List, MapPin, Milestone, ShieldCheck, Weight } from 'lucide-react'
 import { colors, dateTime, duration, levels, riskSegments, routeColors, unknown } from './planning.js'
 import { placeLabel } from './places.js'
@@ -90,6 +91,7 @@ export default function Routes({ plan, input, selected, select, onPoint, edit, r
       <div className="heading"><h2>Route options <span>{routes.length}</span></h2>
         <span className="caption">Risk at arrival</span>
       </div>
+      <RouteComparison plan={plan} selected={selected} select={select} />
       {!best && <p role="alert">{plan.advisory}</p>}
       {routes.map(route => <RouteCard key={route.route_id} route={route}
         selected={route.route_id === selected} select={select} onPoint={onPoint}

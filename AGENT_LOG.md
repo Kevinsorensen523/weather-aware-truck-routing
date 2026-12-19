@@ -196,6 +196,18 @@
 - Kevin added the A record `skyhaul` → 43.153.70.242 (DNS only, not proxied) and opened TCP 80 and 443 in the Lighthouse firewall. On the server, the setup was: back up the Caddyfile and env (`*.bak-20261219-domain`), add the domain block (same handlers as `:8000`), `caddy validate`, add the domain to `DJANGO_ALLOWED_HOSTS`, restart the app, reload Caddy. The `:80` and `:8000` blocks were not changed.
 - Checked from outside: `https://…/api/health/` → 1.3.2; HTTP gives a 308 redirect to HTTPS; the certificate is from Let's Encrypt (valid until 2027-03-19, renewed by Caddy). `http://43.153.70.242:8000` still works, and the IP's `:80` site still answers 200.
 
+### 2026-12-19 — Review of #45 and #46, and Next up
+- Merged #46 (upcoming hazard in the driver view) and #45 (route comparison table). Resolved their conflicting appends in `style.css` and `truck.spec.js` by keeping both. After the merge: 33 unit and 26 E2E tests passed; build OK.
+- Kevin confirmed the exact-three route contract in `docs/three-route-handoff.md`: a live plan must return three distinct routes, and fewer is a 422 `insufficient_distinct_routes`. This is backend work that has not started.
+
+**Next up (review notes, not yet fixed):**
+1. Exact-three backend (via-point candidate search, pairwise overlap, a 140% duration cap, then the 422). When it lands, single-corridor trips fail instead of returning one route. That includes the Cheyenne → Rock Springs storm demo (I-80 only), the storm replay fixture (one OSRM route) and the API tests that expect two routes. Plan new demo trips and fixture updates with it.
+2. The route comparison sits above the route cards, so the panel gets longer again. Move it below the cards, or fold it next to Departure time.
+3. The comparison shows even with one route. Hide it when there are fewer than two (moot once exact-three lands).
+4. Hard-coded colours (`#34445b`, `#b7c5d9`, `#65e2b9`, `#50637e`, `#172235`) in `.route-comparison` and `.hazard-ahead` ignore the light theme. Use `var(--border)`, `var(--muted)`, `var(--green)` and `var(--card)`.
+5. The comparison summary reads "Compare routes", the same text as the form's submit button. Rename it to "Route comparison".
+6. `docs/three-route-handoff.md` lives outside the root README, while the project rule is to keep docs in the README. Fold it into README section 6 when the backend lands.
+
 ## Codex (GPT-6.3 Astra) Log
 
 ### 2026-12-19 — Upcoming weather hazards
@@ -254,3 +266,10 @@ cases. No duplicate backend tests, new models or backend edits were needed.
 - Updated the frontend planner to route HTTP 422 `location_not_found` through the field validation flow. PR #18 supplies `details.origin` or `details.destination`. Responses with only `details.query` retain a form-level message.
 - Added a client fallback test and a Chromium scenario for two unknown stops, error focus, screen reader descriptions, preserved input and correction. Updated the README browser checklist.
 - Verified 14 unit tests, 8 Playwright tests and the production build on `fix/highlight-unknown-locations` from `07d40bf`. No backend or API changes.
+
+### 2026-12-19 — Route comparison
+
+- Added a collapsible comparison table with travel time, distance, No Travel, Severe, High, average risk and unknown-weather miles. Selecting a table column selects that route on the map.
+- Kept recommendation ownership in the API with its existing advisory. Unknown average risk remains explicit.
+- Added a mocked browser regression for route selection, metric coverage and mobile overflow.
+- Verification passed with 33 unit tests, 25 mocked Playwright tests and the production build. Added the approved three-route requirements and proposed backend failure contract in docs/three-route-handoff.md for Claude.

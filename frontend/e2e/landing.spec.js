@@ -11,7 +11,7 @@ test.beforeEach(async ({ page }) => {
 test('the first screen invites a real trip instead of showing sample data', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Plan a weather-aware truck trip' })).toBeVisible()
-  await expect(page.getByText('Recommended', { exact: true })).toHaveCount(0)
+  await expect(page.locator('.card').getByText('Recommended', { exact: true })).toHaveCount(0)
   await expect(page.locator('.sample-note')).toHaveCount(0)
   await page.getByRole('button', { name: 'Plan a trip', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Compare routes', exact: true })).toBeVisible()
