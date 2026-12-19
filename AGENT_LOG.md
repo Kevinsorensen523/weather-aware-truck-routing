@@ -62,7 +62,7 @@ cases. No duplicate backend tests, new models or backend edits were needed.
 | React and Vite | Passed | `cd frontend && npm test && npm run build` passed 5 tests and built without errors |
 | Map and forecast | Passed locally | Headless Chrome exercised all 49 hours at about 60 fps in a sample run with the same map and heatmap canvas |
 | Integration | Passed locally | Live Denver to Kansas City returned two routes. Checked mobile touch, validation, empty, unavailable weather and No Travel states |
-| Handoff | Ready for PR | Target `development`. The branch includes the backend commits until the backend PR lands |
+| Handoff | Merged | [Backend PR #1](https://github.com/Kevinsorensen523/weather-aware-truck-routing/pull/1) and [frontend PR #2](https://github.com/Kevinsorensen523/weather-aware-truck-routing/pull/2) merged into `development` |
 
 - Added `frontend/index.html`, `truck.svg`, `package.json`, `package-lock.json`,
   `vite.config.js`, `src/{main.jsx,TripMap.jsx,HeatmapLayer.js,planning.js,sample.js,style.css}`
@@ -70,4 +70,7 @@ cases. No duplicate backend tests, new models or backend edits were needed.
 - The labeled sample uses illustrative data. Compare routes calls the API.
   Slider changes only the overlay. Checkpoint weather follows each ETA.
 - The English browser checklist is in Downloads as `Skyhaul-User-Testing.pdf`.
-  Review the backend PR first to keep the UI diff separate. Frame rate varies by device.
+  Frame rate varies by device.
+- OpenAI Codex implemented and tested the frontend, pushed commit
+  [`6a13060`](https://github.com/Kevinsorensen523/weather-aware-truck-routing/commit/6a130600a9efcbeb47041fbda288235323817532)
+  and opened PR #2 on the repository owner's behalf.
