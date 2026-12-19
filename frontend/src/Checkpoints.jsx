@@ -25,6 +25,10 @@ export function Weather({ point }) {
         <span>{risk[name]?.label ?? 'Unknown'}</span>
       </span>)}
     </span>
+    {weather.gust_mph != null && <span className="gusts" title="Gusts are shown for information only; risk uses sustained wind.">
+      <Wind size={14} aria-hidden="true" />Gusts {Math.round(weather.gust_mph)} mph
+      <small>supplementary, not used for risk</small>
+    </span>}
     {risk.drivers?.length > 0 && <span className="drivers">Driven by {risk.drivers.join(', ')}</span>}
   </>
 }

@@ -55,6 +55,35 @@ export class PlanValidationError extends Error {
   }
 }
 
+const serviceMessages = {
+  upstream_unavailable: 'A public routing, geocoding or weather service is not responding right now.',
+  upstream_timeout: 'A public routing, geocoding or weather service took too long to answer.',
+  throttled: 'Too many plans were requested in a short time.',
+  network: 'Cannot reach the route service. Check your connection.',
+  timeout: 'Planning took longer than 90 seconds.',
+  server: 'The route service is temporarily unavailable.',
+}
+
+// Temporary failures: the trip itself is fine, so the UI offers a retry with
+// the same inputs instead of reopening the form.
+export class PlanServiceError extends Error {
+  constructor(kind, retryAfter = null) {
+    const wait = retryAfter ? `Try again in about ${retryAfter} s.` : 'Your trip is kept, so you can try again.'
+    super((serviceMessages[kind] ?? serviceMessages.server) + ' ' + wait)
+    this.kind = kind
+    this.retryAfter = retryAfter
+  }
+}
+
+export function serviceErrorFor(status, code, retryAfterHeader) {
+  if (code in serviceMessages) {
+    const seconds = Number.parseInt(retryAfterHeader, 10)
+    return new PlanServiceError(code, Number.isFinite(seconds) && seconds > 0 ? seconds : null)
+  }
+  if (status >= 500) return new PlanServiceError('server')
+  return null
+}
+
 export async function planTrip(input, signal) {
   const response = await fetch('/api/routes/plan/', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
@@ -70,6 +99,8 @@ export async function planTrip(input, signal) {
     if (['validation_error', 'too_many_checkpoints', 'location_not_found'].includes(error?.code)) {
       throw new PlanValidationError(error)
     }
+    const service = serviceErrorFor(response.status, error?.code, response.headers.get('Retry-After'))
+    if (service) throw service
     throw new Error(error?.message || 'The route service is unavailable. Please try again.')
   }
   return body.data

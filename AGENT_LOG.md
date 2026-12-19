@@ -104,6 +104,13 @@
 - The field is also added to the safe log context; location text is still never logged.
 - Tests: unknown origin and unknown destination each name only their own field. 252 passed.
 
+### 2026-12-19 — Frontend: outage handling and gusts (branch `feat/frontend-outage-gusts`; Claude covering for Codex at Kevin's request)
+- Astra was rate-limited, so Kevin asked Claude to take over the agreed frontend items. Codex should review these changes when back.
+- `planning.js`: new `PlanServiceError` for `upstream_unavailable`, `upstream_timeout`, `throttled` (uses `Retry-After`) and other 5xx; network failures and the 90 s client timeout map to it too. Validation errors are unchanged.
+- `main.jsx`: a temporary failure no longer reopens the form. The panel says the trip is kept and offers **Try again** (same inputs), **Edit trip** and **View sample trip**. No stale recommendation is shown.
+- `Checkpoints.jsx`: shows "Gusts N mph · supplementary, not used for risk" when `gust_mph` is present (PR #22); hidden when null or absent.
+- Tests: 3 new unit tests (17 pass), 3 new Playwright tests and one updated 502 test (11 pass), build OK.
+
 ## Codex (GPT-6.3 Astra) Log
 
 ### 2026-12-19 — A1 browser guide cleanup

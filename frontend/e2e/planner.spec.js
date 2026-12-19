@@ -144,8 +144,11 @@ test('no stale recommendation on upstream error, empty results or No Travel', as
   await page.route(planUrl, route => route.fulfill(replies.shift()))
   await button(page, 'Edit trip').click()
   await button(page, 'Compare routes').click()
-  await expect(page.getByRole('dialog')).toContainText('Weather service unavailable.')
-  await button(page, 'Compare routes').click()
+  // A 502 is temporary: no form, no stale recommendation, and a retry with the same trip.
+  await expect(page.getByText('Service temporarily unavailable')).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByText('Recommended', { exact: true })).toHaveCount(0)
+  await button(page, 'Try again').click()
   await expect(page.getByText('No routes found')).toBeVisible()
   await button(page, 'Edit trip').click()
   await button(page, 'Compare routes').click()
@@ -200,4 +203,53 @@ test('unknown stops focus one field at a time and preserve the rest of the trip'
   await expect(origin).toHaveAttribute('aria-invalid', 'false')
   await destination.fill('Kansas City, MO')
   await expect(destination).not.toHaveAttribute('aria-describedby')
+})
+
+test('an upstream outage keeps the trip and recovers with Try again', async ({ page }) => {
+  const sent = []
+  const replies = [
+    { status: 504, json: { success: false, data: null,
+      error: { code: 'upstream_timeout', message: 'The weather service timed out.', details: {} } } },
+    { json: { success: true, data: sample() } },
+  ]
+  await page.route(planUrl, route => {
+    sent.push(route.request().postDataJSON())
+    return route.fulfill(replies.shift())
+  })
+  await button(page, 'Edit trip').click()
+  await button(page, 'Compare routes').click()
+  const panel = page.locator('.outage')
+  await expect(panel).toContainText('took too long')
+  await expect(panel).toContainText('trip is kept')
+  await expect(button(page, 'View sample trip')).toBeVisible()
+  await button(page, 'Try again').click()
+  await expect(page.getByText('Recommended', { exact: true })).toBeVisible()
+  expect(sent).toHaveLength(2)
+  expect(sent[1]).toEqual(sent[0])
+})
+
+test('View sample trip leaves the outage state', async ({ page }) => {
+  await page.route(planUrl, route => route.fulfill({ status: 502, json: { success: false, data: null,
+    error: { code: 'upstream_unavailable', message: 'The routing service is unreachable.', details: {} } } }))
+  await button(page, 'Edit trip').click()
+  await button(page, 'Compare routes').click()
+  await button(page, 'View sample trip').click()
+  await expect(page.locator('.outage')).toHaveCount(0)
+  await expect(page.getByText('Recommended', { exact: true })).toBeVisible()
+})
+
+test('gusts appear in the checkpoint forecast as supplementary information', async ({ page }) => {
+  const plan = sample()
+  plan.routes.forEach(route => route.checkpoints.forEach((point, i) => {
+    point.weather.gust_mph = i === 0 ? null : point.weather.wind_mph + 18.4
+  }))
+  await page.route(planUrl, route => route.fulfill({ json: { success: true, data: plan } }))
+  await button(page, 'Edit trip').click()
+  await button(page, 'Compare routes').click()
+  await page.getByRole('button', { name: /Route C/ }).click()
+  await button(page, 'View 15 checkpoints').click()
+  const rows = page.getByRole('dialog').getByRole('button')
+  await expect(rows.filter({ hasText: 'Mile 400' })).toContainText('Gusts 68 mph')
+  await expect(rows.filter({ hasText: 'Mile 400' })).toContainText('not used for risk')
+  await expect(rows.filter({ hasText: 'Mile 0' })).not.toContainText('Gusts')
 })
