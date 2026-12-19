@@ -67,7 +67,7 @@ export async function planTrip(input, signal) {
   const body = await response.json().catch(() => null)
   if (!response.ok || !body?.success || !Array.isArray(body.data?.routes)) {
     const error = body?.error
-    if (error?.code === 'validation_error' || error?.code === 'too_many_checkpoints') {
+    if (['validation_error', 'too_many_checkpoints', 'location_not_found'].includes(error?.code)) {
       throw new PlanValidationError(error)
     }
     throw new Error(error?.message || 'The route service is unavailable. Please try again.')
