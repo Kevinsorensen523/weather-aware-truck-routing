@@ -19,7 +19,7 @@ POST /api/routes/plan/
   ├─ trip_timeline.py  ETA at each mile: per-road speed, 65 mph truck cap,
   │                    FMCSA rest stops (30 min after 8 h, 10 h after 11 h driving)
   ├─ weather.py    Open-Meteo hourly forecast at each checkpoint's ETA
-  │                + a 0–48 h corridor forecast for the heatmap
+  │                + a corridor forecast for the heatmap (0–48 h, longer for long trips, max 120 h)
   ├─ alerts.py     active NWS alerts along each route (fetched in parallel; supplementary)
   ├─ risk_engine.py  wind/rain/snow → risk level, load override,
   │                  miles per risk level, route ranking
@@ -174,18 +174,18 @@ pytest
 Expected:
 
 ```
-tests/test_api.py .........................................              [ 14%]
+tests/test_api.py ..........................................             [ 14%]
 tests/test_env.py ......................                                 [ 21%]
-tests/test_geo_utils.py ...................                              [ 28%]
+tests/test_geo_utils.py ...................                              [ 27%]
 tests/test_performance.py ........                                       [ 30%]
-tests/test_places.py ...........................                         [ 40%]
-tests/test_risk_engine.py .............................................. [ 56%]
-tests/test_services.py ......................................            [ 87%]
-tests/test_storm_replay.py ....                                          [ 89%]
-tests/test_timeline_departures_alerts.py ..........................      [ 98%]
+tests/test_places.py ...........................                         [ 39%]
+tests/test_risk_engine.py .............................................. [ 54%]
+tests/test_services.py ......................................            [ 85%]
+tests/test_storm_replay.py ....                                          [ 87%]
+tests/test_timeline_departures_alerts.py ............................... [ 97%]
 tests/test_version.py .....                                              [100%]
 
-============================= 291 passed in 1.01s ==============================
+============================= 299 passed in 1.06s ==============================
 ```
 
 Tests run with `DJANGO_DEBUG=false` and a fixed test-only secret key, set in
@@ -208,7 +208,7 @@ The suite covers:
 | `test_timeline_departures_alerts.py` | ETAs from per-road speeds, 65 mph truck cap, 30-min break after 8 h and 10-h rest after 11 h of driving, road grouping, departure-time advice (earliest strictly safer time wins), NWS alerts (mile ranges, shared points fetched once, 404 outside coverage, outage reported as `unavailable`), and the new plan response fields. |
 | `test_storm_replay.py` | The rules on real data: the 2026-03-12 wind storm on I-80 in Wyoming (route and archived forecast in `fixtures/storm_2026_03_12.json`). Arlington and Elk Mountain (miles 75–100) are Severe from 45–54 mph sustained wind with 78 mph gusts. A 35,000 lb load turns those miles into No Travel and leaves no recommendation. Leaving 3 h later meets 55 mph or more (No Travel). The advice is to leave 12 h later. |
 | `test_version.py` | The version file and the commit read from `.git` or `APP_COMMIT`. |
-| `test_api.py` | Envelope and response shape, including `average_risk` and the advisory reason. A heavy load in high wind gives No Travel and the other route is recommended. A light load in the same wind gives Severe. All routes blocked gives no recommendation. Heatmap covers 0–48 h. Validation errors. 404, 422, 502 and 504 mapping. Caching. Throttle key cannot be spoofed. |
+| `test_api.py` | Envelope and response shape, including `average_risk` and the advisory reason. A heavy load in high wind gives No Travel and the other route is recommended. A light load in the same wind gives Severe. All routes blocked gives no recommendation. Heatmap covers 0–48 h, and a long trip's heatmap reaches its arrival. Validation errors. 404, 422, 502 and 504 mapping. Caching. Throttle key cannot be spoofed. |
 | `test_services.py` | Parsing for Nominatim, OSRM and Open-Meteo. Batching. Null handling. Timeout and connection errors. Every advisory sentence. Log fingerprints and coordinate comparison. |
 | `test_places.py` | Autocomplete: US filtering, de-duplication, ranking, caching, validation and throttling. |
 | `test_performance.py` | Parallel weather batches (order, bounded concurrency, failure) and the checkpoint cap. |
@@ -349,7 +349,7 @@ Checklist for the response:
 - [ ] On a trip longer than 8 h of driving, `rest_stops` lists a 30-min `break`; past 11 h, a 10-h `rest`.
 - [ ] `roads` runs in driving order and its mile ranges line up with the checkpoint miles.
 - [ ] `departure_options` has 5 items (+0, +3, +6, +12, +24 h) and exactly one has `is_best: true`.
-- [ ] `heatmap.risk` has one row per point and 49 columns (hours 0–48).
+- [ ] `heatmap.risk` has one row per point and one column per hour in `hour_offsets`: 0–48 for trips up to 48 h. Longer trips get enough hours to reach the slowest arrival, rounded up to 6 h, with a maximum of 120.
 
 ### Step 5: Check the load-weight override
 
@@ -426,6 +426,17 @@ Expected:
    check that only Origin receives focus and an error. Correct Origin and
    submit again. Destination should now receive focus and its own error.
    Close the form and choose **Load sample** to restore the example.
+10. Choose **Follow truck** (the arrow under the zoom buttons). The map zooms
+    in and keeps the truck centred as the slider or **Play** moves it. The
+    **Driver view** panel shows the current road and mile, the next road, the
+    next checkpoint (risk, wind, ETA), the next rest stop, and the miles left
+    with the arrival time. On the sample's Route A at +5h it reads "I-70 ·
+    mile 292" and "30-min break in 175 mi". Dragging the map, **Fit all
+    routes** or the panel's close button ends follow mode. The view is
+    simulated from the plan's ETAs; it is not GPS navigation.
+11. Plan a trip longer than 48 h (for example Chicago, IL → Seattle, WA). The
+    slider runs to the arrival (0–72 h for that trip), so the truck can be
+    followed all the way.
 
 For keyboard navigation, select a route and open its checkpoint list. Each
 entry shows the arrival forecast, condition levels and risk drivers. Use
@@ -674,6 +685,7 @@ deploy, even without a bump.
 
 | Version | Release PR | Highlights |
 |---|---|---|
+| 1.3.0 | #37 | Follow-truck driver view; the forecast timeline grows with long trips (up to 120 h) |
 | 1.2.2 | #35 | Opening loader; the first screen asks for a trip instead of showing sample data |
 | 1.2.1 | #33 | Map legend explains the `30m` break and `10h` rest pills |
 | 1.2.0 | #30, #31 | Truck ETA timeline (per-road speed, 65 mph cap, FMCSA rest stops), road list with map highlight, smooth truck, departure-time advice, NWS alerts, greyed driven road, version in the header |
