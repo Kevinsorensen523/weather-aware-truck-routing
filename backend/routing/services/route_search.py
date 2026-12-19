@@ -18,12 +18,10 @@ import itertools
 import math
 import time
 from dataclasses import replace
-from typing import Any, Callable, Iterator, Mapping, Optional, Sequence, TypeVar
-
-from django.conf import settings
+from typing import Callable, Iterator, Optional, Sequence, TypeVar
 
 from routing.exceptions import InsufficientDistinctRoutes
-from routing.services import ors, osrm
+from routing.services import osrm
 from routing.services.geo_utils import LatLon, haversine_miles
 from routing.services.geocoding import Location
 
@@ -200,46 +198,24 @@ def via_point(origin: Location, destination: Location, offset: float, position: 
     return (base_lat + dx * offset, base_lon - dy * offset / x_scale)
 
 
-def _uses_trucks() -> bool:
-    return bool(settings.ROUTING_SERVICES.get("ORS_API_KEY"))
-
-
-def routing_profile() -> str:
-    """Which road network the routes come from, as shown in the plan's timing model."""
-    return "truck (openrouteservice driving-hgv)" if _uses_trucks() else "car (OSRM, truck speed cap only)"
-
-
-def _fetch_routes(origin: Location, destination: Location, truck: Optional[Mapping[str, Any]]):
-    if _uses_trucks():
-        return ors.fetch_routes(origin, destination, truck or ors.restrictions(0, False))
-    return osrm.fetch_routes(origin, destination)
-
-
-def _fetch_via(origin: Location, via: LatLon, destination: Location, route_id: int, truck):
-    if _uses_trucks():
-        return ors.fetch_route_via(origin, via, destination, route_id, truck or ors.restrictions(0, False))
-    return osrm.fetch_route_via(origin, via, destination, route_id)
-
-
-def _via_candidate(origin: Location, destination: Location, position: float, offset: float, route_id: int,
-                   truck: Optional[Mapping[str, Any]] = None) -> Optional[_Shape]:
+def _via_candidate(origin: Location, destination: Location, position: float, offset: float,
+                   route_id: int) -> Optional[_Shape]:
     via = via_point(origin, destination, offset, position=position)
-    found = _fetch_via(origin, via, destination, route_id, truck)
+    found = osrm.fetch_route_via(origin, via, destination, route_id)
     if found is None or found.via_snap_miles > MAX_VIA_SNAP_MILES:
         return None
     return _Shape(found.option)
 
 
 def find_three_routes(
-    origin: Location, destination: Location, clock: Callable[[], float] = time.monotonic,
-    truck: Optional[Mapping[str, Any]] = None,
+    origin: Location, destination: Location, clock: Callable[[], float] = time.monotonic
 ) -> tuple[osrm.RouteOption, ...]:
     """Three pairwise-distinct routes, numbered 0-2 in search order.
 
     Raises InsufficientDistinctRoutes when the bounded search finds fewer; upstream
     failures propagate unchanged.
     """
-    initial = _fetch_routes(origin, destination, truck)
+    initial = osrm.fetch_routes(origin, destination)
     fastest = min(initial, key=lambda option: option.duration_seconds)
     pool = _Pool()
     for option in initial:
@@ -253,7 +229,7 @@ def find_three_routes(
     for position, offset in VIA_POINTS:
         if chosen or clock() - started > SEARCH_BUDGET_SECONDS:
             break
-        shape = _via_candidate(origin, destination, position, offset, route_id=len(initial) + via_requests, truck=truck)
+        shape = _via_candidate(origin, destination, position, offset, route_id=len(initial) + via_requests)
         via_requests += 1
         if shape is not None and _acceptable(shape, fastest):
             pool.add(shape)

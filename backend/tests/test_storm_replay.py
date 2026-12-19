@@ -45,7 +45,7 @@ def replay(mocked, storm, monkeypatch):
     reject it. The replay feeds the recorded OSRM route straight to the planner to
     keep testing the risk rules on real weather.
     """
-    monkeypatch.setattr(planner.route_search, "find_three_routes", lambda o, d, **_: osrm.fetch_routes(o, d))
+    monkeypatch.setattr(planner.route_search, "find_three_routes", osrm.fetch_routes)
     recorded = {(c["service"], _params_key(c["params"])): c["body"] for c in storm["calls"]}
     misses: list[str] = []
 
