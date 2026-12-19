@@ -695,6 +695,7 @@ deploy, even without a bump.
 
 | Version | Release PR | Highlights |
 |---|---|---|
+| 1.4.0 | #44-#47 | Route weather comparison, upcoming hazard alerts while following, and HTTPS app domain |
 | 1.3.2 | #42 | Location fields offer recent places and popular truck hubs before typing |
 | 1.3.1 | #39 | Shorter route panel: cards first, timing, roads and departure time folded to one line; a note when fewer than three routes exist |
 | 1.3.0 | #37 | Follow-truck driver view; the forecast timeline grows with long trips (up to 120 h) |
