@@ -676,15 +676,17 @@ with No Travel miles. Rank 1 is recommended only when it is eligible.
   Rain is `rain` + `showers`. Snow is `snowfall`. Open-Meteo reports each as a
   total for the preceding hour, which is already a per-hour rate.
 - **Three distinct routes:** every successful plan has exactly three routes.
-  OSRM's alternatives are used first. If fewer than three are usable, the
-  planner asks OSRM for the fastest route through up to six via points beside
-  the trip's midpoint (offset by 12%, 25% and 38% of the straight-line
-  distance, both sides), within 25 s. Routes are compared after resampling
+  The router's own alternatives are used first. If fewer than three are
+  usable, the planner asks for the fastest route through up to ten via points,
+  nearest first, within 25 s. Six are at the trip's midpoint, offset sideways by
+  12%, 25% and 38% of the straight-line distance on both sides. Four are at one
+  third and two thirds of the way, offset by 20% on both sides, to find
+  corridors that split early or late. Routes are compared after resampling
   every 0.25 mi, so vertex density and direction do not matter; a point counts
   as shared when the other route passes within 0.5 mi (both carriageways of a
-  divided highway are one corridor). Each pair must have at least 25% of each
+  divided highway are one corridor). Each pair must have at least 20% of each
   route's length unshared. Candidates are rejected when they take more than
-  140% of the fastest route's time, start or end more than 1 mi from it, loop
+  160% of the fastest route's time, start or end more than 1 mi from it, loop
   back over themselves, or need a via point that OSRM moved more than 15 mi.
   Triples are chosen by checking every combination, not greedily. Weather is
   fetched only after three routes are chosen. Otherwise the answer is 422
