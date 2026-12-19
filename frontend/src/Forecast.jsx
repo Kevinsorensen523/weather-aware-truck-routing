@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { CloudSun, Pause, Play } from 'lucide-react'
-import { dateTime, forecastFrames, forecastSpan, forecastTicks } from './planning.js'
+import { PLAYBACK_SPEEDS, dateTime, forecastFrames, forecastSpan, forecastTicks, hourStepMs, nextSpeed } from './planning.js'
 
 export default function Forecast({ routes, heatmap, onHour }) {
   const [hour, setHour] = useState(0)
   const [playing, setPlaying] = useState(false)
-  const [speed, setSpeed] = useState(1)
+  const [speed, setSpeed] = useState(PLAYBACK_SPEEDS[0])
   const [visible, setVisible] = useState(true)
   const frames = useMemo(() => forecastFrames(routes), [routes])
   const span = useMemo(() => forecastSpan(routes), [routes])
@@ -15,11 +15,12 @@ export default function Forecast({ routes, heatmap, onHour }) {
     heatmap.current.setPoints(visible ? frames[hour] : [])
   }, [heatmap, frames, hour, visible])
 
-  useEffect(() => { onHour?.(hour) }, [hour, onHour])
+  // While playing, the map glides the truck for the whole step so it moves without pausing.
+  useEffect(() => { onHour?.(hour, playing ? hourStepMs(speed) : null) }, [hour, onHour, playing, speed])
 
   useEffect(() => {
     if (!playing) return
-    const timer = setInterval(() => setHour(value => (value + 1) % (span + 1)), 900 / speed)
+    const timer = setInterval(() => setHour(value => (value + 1) % (span + 1)), hourStepMs(speed))
     return () => clearInterval(timer)
   }, [playing, speed, span])
 
@@ -43,7 +44,7 @@ export default function Forecast({ routes, heatmap, onHour }) {
           onChange={e => { setHour(+e.target.value); setPlaying(false); setVisible(true) }} />
         <div className="ticks">{forecastTicks(span).map(h => <span key={h} style={{ left: h / span * 100 + '%' }}>{h}h</span>)}</div>
       </div>
-      <button className="speed" onClick={() => setSpeed(speed === 4 ? 1 : speed * 2)}
+      <button className="speed" onClick={() => setSpeed(nextSpeed(speed))}
         aria-label={'Playback speed ' + speed + 'x. Change speed'}>{speed}×</button>
     </div>
     <small>{frames[hour].length ? '' : 'Weather unavailable for this hour. '}
