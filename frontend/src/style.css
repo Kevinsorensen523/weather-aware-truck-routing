@@ -423,3 +423,8 @@ label.check small { display: block; color: var(--muted); font-weight: 450; font-
 .route-comparison small { display: block; color: #65e2b9; margin-top: 6px; }
 .route-comparison button { padding: 6px; border: 1px solid #50637e; border-radius: 6px; }
 .route-comparison button[aria-pressed="true"] { outline: 2px solid #65e2b9; outline-offset: 2px; }
+
+.hazard-ahead { display: grid; gap: 6px; padding: 10px; margin: 8px 0; border-left: 3px solid var(--hazard); border-radius: 6px; background: #172235; font-size: 12px; }
+.hazard-ahead b { display: flex; align-items: center; gap: 6px; color: var(--hazard); }
+.hazard-ahead button { justify-self: start; padding: 6px 8px; border: 1px solid #7388a5; border-radius: 6px; margin-top: 4px; }
+.driver { max-height: calc(100% - 240px); overflow-y: auto; }
