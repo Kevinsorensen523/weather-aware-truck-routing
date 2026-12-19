@@ -1,6 +1,7 @@
 """API tests for POST /api/routes/plan/ and GET /api/health/ (HTTP fully mocked)."""
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime, timedelta, timezone
 
@@ -260,6 +261,31 @@ class TestUpstreamFailures:
         res = client.post(PLAN_URL, payload(origin="Nowhereville XYZ"), format="json")
         assert res.status_code == 422
         assert res.json()["error"]["code"] == "location_not_found"
+
+    def test_unknown_origin_names_the_origin_field(self, client, mocked):
+        mocked.add(responses.GET, NOMINATIM_URL, json=[])
+        res = client.post(PLAN_URL, payload(origin="Nowhereville XYZ"), format="json")
+        error = res.json()["error"]
+        assert res.status_code == 422
+        assert error["code"] == "location_not_found"
+        assert error["details"]["query"] == "Nowhereville XYZ"
+        assert error["details"]["origin"] == [error["message"]]
+        assert "destination" not in error["details"]
+
+    def test_unknown_destination_names_the_destination_field(self, client, mocked):
+        def nominatim(request):
+            found = "chicago" in request.url.lower()
+            body = [{"display_name": "Chicago, IL", "lat": "41.88", "lon": "-87.63"}] if found else []
+            return 200, {}, json.dumps(body)
+
+        mocked.add_callback(responses.GET, NOMINATIM_URL, callback=nominatim)
+        res = client.post(PLAN_URL, payload(destination="Atlantis QQ"), format="json")
+        error = res.json()["error"]
+        assert res.status_code == 422
+        assert error["code"] == "location_not_found"
+        assert error["details"]["query"] == "Atlantis QQ"
+        assert error["details"]["destination"] == [error["message"]]
+        assert "origin" not in error["details"]
 
     def test_unknown_location_is_not_logged_as_text(self, client, mocked, caplog):
         mocked.add(responses.GET, NOMINATIM_URL, json=[])

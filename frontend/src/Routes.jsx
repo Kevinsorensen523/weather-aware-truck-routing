@@ -33,6 +33,8 @@ function RouteCard({ route, selected, select, advisory, onPoint, openList }) {
         <span className="route-key">{route.label.slice(-1)}</span>
         <b>{route.label}</b>
         {route.is_recommended && <span className="badge"><Check />Recommended</span>}
+        {route.is_travelable && route.average_risk === null &&
+          <span className="badge missing">No weather data</span>}
         {!route.is_travelable && <span className="badge danger">No Travel</span>}
         <ChevronRight size={16} />
       </span>
@@ -87,7 +89,6 @@ export default function Routes({ plan, input, selected, select, onPoint, edit })
       {routes.map(route => <RouteCard key={route.route_id} route={route}
         selected={route.route_id === selected} select={select} onPoint={onPoint}
         advisory={plan.advisory} openList={() => setListing(true)} />)}
-      {routes.length < 3 && <small>Only {routes.length} {routes.length === 1 ? 'route was' : 'routes were'} available.</small>}
       {listing && chosen && <Checkpoints route={chosen} close={() => setListing(false)} onPoint={onPoint} />}
     </section>
   </>

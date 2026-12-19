@@ -83,6 +83,18 @@ Django, which may use its upstream caches.
 Run `npm test` and `npm run build` in `frontend/` to check the client contract,
 forecast frames and production bundle.
 
+To run the browser suite locally, start in `frontend/` with the dependencies
+installed. The tests start a temporary Vite server on port 4197 and use
+mocked responses for map tiles, place suggestions and planning.
+
+```bash
+npx playwright install chromium
+npm run test:e2e
+```
+
+The frontend CI job runs this suite after the production build. Use the manual
+browser checks in Step 8 for live provider integration.
+
 Configuration comes from environment variables or `backend/.env` (see
 `backend/.env.example`). Only `DJANGO_SECRET_KEY` is required, and only while
 `DJANGO_DEBUG` is `false`. Boolean values must be `true`/`false` (also
@@ -293,7 +305,7 @@ Expected:
 
 | Try | Expected HTTP | `error.code` |
 |---|---|---|
-| `"origin":"Qwxzzy Nowhereville"` | 422 | `location_not_found` |
+| `"origin":"Qwxzzy Nowhereville"` | 422 | `location_not_found`, with `details.origin` |
 | Origin same as destination | 400 | `validation_error` (`non_field_errors`) |
 | `GET /api/routes/plan/` | 405 | `method_not_allowed` |
 | `GET /api/nope/` | 404 | `not_found` |
@@ -411,6 +423,20 @@ interval is never changed silently.
            "message": "This route needs 412 checkpoints at 10 mi; the limit is 300. Choose 25 mi or a shorter trip.",
            "details": {"sampling_interval_miles": ["This route needs 412 checkpoints at 10 mi; ..."],
                        "max_checkpoints": 300, "required_checkpoints": 412}}}
+```
+
+**Unknown location.** If geocoding finds nothing, the plan fails with HTTP 422
+`location_not_found`. `details.query` holds the text that was searched, and
+the field that failed (`origin` or `destination`) holds the message, so the UI
+can highlight it like any field error. Origin is checked first, so when both
+are unknown only `origin` is reported.
+
+```json
+{"success": false, "data": null,
+ "error": {"code": "location_not_found",
+           "message": "Could not find a location for 'Atlantis QQ'.",
+           "details": {"query": "Atlantis QQ",
+                       "destination": ["Could not find a location for 'Atlantis QQ'."]}}}
 ```
 
 Errors: 400 `validation_error` · 404 `not_found` · 405 `method_not_allowed` ·

@@ -99,6 +99,11 @@
 ### 2026-12-19 — CI2: Node 24 actions (PR #9)
 - `actions/checkout`, `actions/setup-python` and `actions/setup-node` moved to v7, which run on `node24` (checked in each release's `action.yml`). The Node 20 deprecation annotations are gone. Tested versions are unchanged: Python 3.12, Node 22.
 
+### 2026-12-19 — Location field errors (branch `feat/location-field-errors`, approved by Astra)
+- `location_not_found` (422) keeps its code, message and `details.query`, and adds the failing field: `details.origin = [message]` or `details.destination = [message]`. Origin is geocoded first, so it is reported when both are unknown.
+- The field is also added to the safe log context; location text is still never logged.
+- Tests: unknown origin and unknown destination each name only their own field. 252 passed.
+
 ## Codex (GPT-6.3 Astra) Log
 
 ### 2026-12-19 — A1 browser guide cleanup
@@ -134,7 +139,14 @@ cases. No duplicate backend tests, new models or backend edits were needed.
 ### 2026-12-19 — A7 route planner redesign
 
 - Reworked the frontend around a dark map with an optional light theme, a mobile trip panel, a recommendation card, distance-based risk strips and playback controls. Updated the UI sections of the README.
+- A2 — Added a No weather data badge for travelable routes with a null average. Zero remains a valid risk score and No Travel has a separate badge.
 - Addressed C5 map resizing, keyboard access, weather drivers, Unknown legend, departure bounds and heatmap scaling. Retained the 90-second client timeout. The initial illustrative trip carries a Sample data label.
+- A4 — Removed the automatic availability sentence. The route count remains in the heading and the backend advisory explains eligibility.
 - Integrated the US suggestions endpoint from PR #6. Confirmed full-precision coordinates and free text together on a live Chicago to St. Louis request. The plan contract is unchanged.
+- A3 — Linked validation feedback to its input, including the sampling interval for the checkpoint cap. No interval is changed automatically.
 - Verification passed for 11 client tests and the production build. Chrome checked 320–1440 px layouts, mobile touch, keyboard navigation, stale responses, 429 cooldown and resize behavior. A local 147-frame run covered all 49 hours at about 60 fps with the same map, canvas and path.
-- A1–A5 remain separate follow-ups. The PDF from the first UI release predates this layout.
+
+### 2026-12-19 — A5 browser regression tests and user guide
+
+- Added a Playwright configuration, seven Chromium scenarios, an npm script, and browser verification in the existing frontend CI job. External traffic is mocked. No new API fields are required.
+- The English guide in Downloads is now `Skyhaul-User-Testing-A7.pdf`. It includes desktop and mobile screenshots, 15 numbered user checks and expected results. Kept the previous PDF for the older deployment.
