@@ -1,0 +1,243 @@
+"""API tests for POST /api/routes/plan/ and GET /api/health/ (HTTP fully mocked)."""
+from __future__ import annotations
+
+import re
+from datetime import datetime, timedelta, timezone
+
+import pytest
+import requests
+import responses
+from rest_framework.test import APIClient
+
+from tests.conftest import (
+    NOMINATIM_URL,
+    OPEN_METEO_URL,
+    OSRM_URL_PREFIX,
+    future_departure,
+    register_happy_path,
+    windy_west,
+)
+
+PLAN_URL = "/api/routes/plan/"
+
+
+@pytest.fixture
+def client():
+    return APIClient()
+
+
+def payload(**overrides):
+    base = {
+        "origin": "Chicago, IL",
+        "destination": "St. Louis, MO",
+        "departure_datetime": future_departure().isoformat(),
+        "load_weight_lb": 35000,
+        "sampling_interval_miles": 25,
+    }
+    return base | overrides
+
+
+def _calls(rsps, prefix):
+    return [c for c in rsps.calls if c.request.url.startswith(prefix)]
+
+
+class TestHealth:
+    def test_health(self, client):
+        res = client.get("/api/health/")
+        assert res.status_code == 200
+        assert res.json() == {"success": True, "data": {"status": "ok"}, "error": None}
+
+
+class TestErrorEnvelope:
+    def test_unknown_url_uses_envelope(self, client):
+        res = client.get("/api/does-not-exist/")
+        assert res.status_code == 404
+        assert res.json() == {"success": False, "data": None,
+                              "error": {"code": "not_found", "message": "Not found.", "details": {}}}
+
+    def test_spoofed_forwarded_for_does_not_reset_throttle(self, client, settings):
+        from rest_framework.throttling import AnonRateThrottle
+        throttle = AnonRateThrottle()
+        request_a = client.get("/api/health/", HTTP_X_FORWARDED_FOR="1.1.1.1").wsgi_request
+        request_b = client.get("/api/health/", HTTP_X_FORWARDED_FOR="2.2.2.2").wsgi_request
+        from rest_framework.request import Request
+        assert throttle.get_ident(Request(request_a)) == throttle.get_ident(Request(request_b))
+
+
+class TestPlanHappyPath:
+    def test_envelope_and_structure(self, client, mocked):
+        register_happy_path(mocked)
+        res = client.post(PLAN_URL, payload(), format="json")
+        assert res.status_code == 200, res.content
+        body = res.json()
+        assert body["success"] is True and body["error"] is None
+        data = body["data"]
+        assert data["request"]["origin"]["lat"] == pytest.approx(41.8781)
+        assert data["request"]["sampling_interval_miles"] == 25
+        assert [lvl["label"] for lvl in data["risk_levels"]] == [
+            "Low", "Moderate", "High", "Severe", "No Travel",
+        ]
+        assert len(data["routes"]) == 2
+        route = data["routes"][0]
+        for key in (
+            "route_id", "label", "rank", "is_recommended", "is_travelable", "summary", "distance_miles",
+            "duration_seconds", "arrival_eta", "max_risk_level", "segment_miles", "geometry",
+            "checkpoints", "heatmap",
+        ):
+            assert key in route
+        checkpoint = route["checkpoints"][1]
+        assert checkpoint["mile"] == 25.0
+        assert set(checkpoint["weather"]) == {"wind_mph", "rain_in_hr", "snow_in_hr", "forecast_time"}
+        assert set(checkpoint["risk"]) == {"overall", "wind", "rain", "snow", "drivers"}
+        assert route["geometry"][0] == [41.8781, -87.6298]
+        assert "." not in checkpoint["eta"] and checkpoint["eta"].endswith("Z")
+
+    def test_calm_weather_ranks_by_duration(self, client, mocked):
+        register_happy_path(mocked)
+        data = client.post(PLAN_URL, payload(), format="json").json()["data"]
+        assert [r["route_id"] for r in data["routes"]] == [1, 0]
+        assert data["recommended_route_id"] == 1
+        assert all(r["max_risk_level"]["label"] == "Low" for r in data["routes"])
+
+    def test_heavy_load_in_high_wind_avoids_windy_route(self, client, mocked):
+        register_happy_path(mocked, wind_fn=windy_west)
+        data = client.post(PLAN_URL, payload(load_weight_lb=35000), format="json").json()["data"]
+        best, worst = data["routes"]
+        assert best["route_id"] == 0 and best["is_recommended"] is True
+        assert worst["is_travelable"] is False
+        assert worst["max_risk_level"]["label"] == "No Travel"
+        assert worst["segment_miles"]["No Travel"] > 0
+        assert best["label"] == "Route A"
+        assert data["advisory"].startswith("Route A via I 55 is recommended")
+
+    def test_light_load_same_wind_is_severe_not_no_travel(self, client, mocked):
+        register_happy_path(mocked, wind_fn=windy_west)
+        data = client.post(PLAN_URL, payload(load_weight_lb=30000), format="json").json()["data"]
+        west = next(r for r in data["routes"] if r["route_id"] == 1)
+        assert west["max_risk_level"]["label"] == "Severe"
+        assert west["is_travelable"] is True
+
+    def test_all_routes_no_travel(self, client, mocked):
+        register_happy_path(mocked, snow=3.5)
+        data = client.post(PLAN_URL, payload(), format="json").json()["data"]
+        assert data["recommended_route_id"] is None
+        assert all(not r["is_recommended"] for r in data["routes"])
+        assert "no travel" in data["advisory"].lower()
+
+    def test_checkpoint_spacing_follows_interval(self, client, mocked):
+        register_happy_path(mocked)
+        data = client.post(PLAN_URL, payload(sampling_interval_miles=50), format="json").json()["data"]
+        miles = [c["mile"] for c in data["routes"][0]["checkpoints"]]
+        assert miles[:3] == [0.0, 50.0, 100.0]
+
+    def test_heatmap_covers_0_to_48_hours(self, client, mocked):
+        register_happy_path(mocked)
+        heatmap = client.post(PLAN_URL, payload(), format="json").json()["data"]["routes"][0]["heatmap"]
+        assert heatmap["hour_offsets"] == list(range(49))
+        assert len(heatmap["hours"]) == 49
+        assert len(heatmap["risk"]) == len(heatmap["points"])
+        assert all(len(row) == 49 for row in heatmap["risk"])
+
+    def test_lat_lon_input_skips_geocoding(self, client, mocked):
+        register_happy_path(mocked)
+        res = client.post(
+            PLAN_URL, payload(origin="41.8781,-87.6298", destination="38.627, -90.1994"), format="json"
+        )
+        assert res.status_code == 200
+        assert _calls(mocked, NOMINATIM_URL) == []
+
+    def test_repeat_request_is_served_from_cache(self, client, mocked):
+        register_happy_path(mocked)
+        client.post(PLAN_URL, payload(), format="json")
+        first = len(mocked.calls)
+        client.post(PLAN_URL, payload(), format="json")
+        assert len(mocked.calls) == first
+
+
+class TestValidation:
+    @pytest.mark.parametrize(
+        "overrides, field",
+        [
+            ({"sampling_interval_miles": 15}, "sampling_interval_miles"),
+            ({"load_weight_lb": -5}, "load_weight_lb"),
+            ({"load_weight_lb": 90001}, "load_weight_lb"),
+            ({"origin": ""}, "origin"),
+            ({"destination": "   "}, "destination"),
+            ({"departure_datetime": "not-a-date"}, "departure_datetime"),
+        ],
+    )
+    def test_invalid_fields(self, client, overrides, field):
+        res = client.post(PLAN_URL, payload(**overrides), format="json")
+        assert res.status_code == 400
+        body = res.json()
+        assert body["success"] is False and body["data"] is None
+        assert body["error"]["code"] == "validation_error"
+        assert field in body["error"]["details"]
+
+    def test_missing_fields(self, client):
+        res = client.post(PLAN_URL, {}, format="json")
+        details = res.json()["error"]["details"]
+        assert res.status_code == 400
+        assert {"origin", "destination", "departure_datetime", "load_weight_lb"} <= set(details)
+
+    def test_departure_in_the_past(self, client):
+        past = datetime.now(timezone.utc) - timedelta(hours=3)
+        res = client.post(PLAN_URL, payload(departure_datetime=past.isoformat()), format="json")
+        assert res.status_code == 400
+        assert "departure_datetime" in res.json()["error"]["details"]
+
+    def test_departure_too_far_ahead(self, client):
+        far = datetime.now(timezone.utc) + timedelta(days=8)
+        res = client.post(PLAN_URL, payload(departure_datetime=far.isoformat()), format="json")
+        assert res.status_code == 400
+
+    def test_naive_departure_is_treated_as_utc(self, client, mocked):
+        register_happy_path(mocked)
+        naive = future_departure().replace(tzinfo=None).isoformat()
+        res = client.post(PLAN_URL, payload(departure_datetime=naive), format="json")
+        assert res.status_code == 200
+        assert res.json()["data"]["request"]["departure_datetime"].endswith(("Z", "+00:00"))
+
+    def test_same_origin_and_destination(self, client):
+        res = client.post(PLAN_URL, payload(destination="chicago, il "), format="json")
+        assert res.status_code == 400
+        assert "non_field_errors" in res.json()["error"]["details"]
+
+    def test_get_not_allowed(self, client):
+        res = client.get(PLAN_URL)
+        assert res.status_code == 405
+        assert res.json()["success"] is False
+
+
+class TestUpstreamFailures:
+    def test_unknown_location(self, client, mocked):
+        mocked.add(responses.GET, NOMINATIM_URL, json=[])
+        res = client.post(PLAN_URL, payload(origin="Nowhereville XYZ"), format="json")
+        assert res.status_code == 422
+        assert res.json()["error"]["code"] == "location_not_found"
+
+    def test_osrm_timeout(self, client, mocked):
+        register_happy_path(mocked)
+        mocked.replace(
+            responses.GET,
+            re.compile(OSRM_URL_PREFIX.replace(".", r"\.") + ".*"),
+            body=requests.exceptions.ReadTimeout("slow"),
+        )
+        res = client.post(PLAN_URL, payload(), format="json")
+        assert res.status_code == 504
+        assert res.json()["error"]["code"] == "upstream_timeout"
+
+    def test_no_route(self, client, mocked):
+        register_happy_path(mocked, osrm={"code": "NoRoute", "routes": []})
+        res = client.post(PLAN_URL, payload(), format="json")
+        assert res.status_code == 422
+        assert res.json()["error"]["code"] == "no_route_found"
+
+    def test_weather_service_error(self, client, mocked):
+        register_happy_path(mocked)
+        mocked.replace(responses.GET, OPEN_METEO_URL, status=500, json={"error": True})
+        res = client.post(PLAN_URL, payload(), format="json")
+        assert res.status_code == 502
+        body = res.json()
+        assert body["error"]["code"] == "upstream_unavailable"
+        assert "weather" in body["error"]["message"].lower()

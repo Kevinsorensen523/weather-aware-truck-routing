@@ -1,0 +1,221 @@
+"""Orchestrates geocoding -> routing -> weather -> risk -> ranking.
+
+This is the only module that combines services; views call ``plan_routes``.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any, Optional, Sequence, TypeVar
+
+from routing.services import geocoding, osrm, weather
+from routing.services.geo_utils import TimedCheckpoint, attach_etas, sample_checkpoints
+from routing.services.risk_engine import (
+    CheckpointRisk,
+    RankedRoute,
+    RiskLevel,
+    RouteRiskInput,
+    aggregate_segment_miles,
+    classify_checkpoint,
+    rank_routes,
+)
+
+HEATMAP_HOURS = 48
+HEATMAP_MAX_POINTS = 30
+COORD_DECIMALS = 5
+T = TypeVar("T")
+
+
+@dataclass(frozen=True)
+class PlanRequest:
+    origin: str
+    destination: str
+    departure_datetime: datetime
+    load_weight_lb: float
+    sampling_interval_miles: int
+
+
+@dataclass(frozen=True)
+class CheckpointResult:
+    checkpoint: TimedCheckpoint
+    sample: Optional[weather.WeatherSample]
+    risk: CheckpointRisk
+
+
+@dataclass(frozen=True)
+class RouteAnalysis:
+    option: osrm.RouteOption
+    checkpoints: tuple[CheckpointResult, ...]
+    segment_miles: dict[str, float]
+    heatmap: dict[str, Any]
+
+
+def iso(when: datetime) -> str:
+    utc = when.astimezone(timezone.utc).replace(microsecond=0)
+    return utc.isoformat().replace("+00:00", "Z")
+
+
+def route_label(route_id: int) -> str:
+    return f"Route {chr(ord('A') + route_id)}"
+
+
+def level_json(level: Optional[RiskLevel]) -> Optional[dict[str, Any]]:
+    return None if level is None else {"level": int(level), "label": level.label}
+
+
+def downsample(items: Sequence[T], max_items: int) -> list[T]:
+    """Evenly spaced subset that always keeps the first and last element."""
+    if len(items) <= max_items:
+        return list(items)
+    step = (len(items) - 1) / (max_items - 1)
+    return [items[round(i * step)] for i in range(max_items)]
+
+
+def _classify_sample(sample: Optional[weather.WeatherSample], load_lb: float) -> CheckpointRisk:
+    if sample is None:
+        return classify_checkpoint(None, None, None, load_lb)
+    return classify_checkpoint(sample.wind_mph, sample.rain_in_hr, sample.snow_in_hr, load_lb)
+
+
+def _build_heatmap(
+    timed: Sequence[TimedCheckpoint],
+    series: Sequence[weather.HourlySeries],
+    start: datetime,
+    load_lb: float,
+) -> dict[str, Any]:
+    hours = [start + timedelta(hours=h) for h in range(HEATMAP_HOURS + 1)]
+    indices = downsample(list(range(len(timed))), HEATMAP_MAX_POINTS)
+    risk_rows = []
+    for idx in indices:
+        row = [_classify_sample(series[idx].at(hour), load_lb).overall for hour in hours]
+        risk_rows.append([None if lvl is None else int(lvl) for lvl in row])
+    return {
+        "hour_offsets": list(range(HEATMAP_HOURS + 1)),
+        "hours": [iso(h) for h in hours],
+        "points": [
+            {"lat": round(timed[i].lat, COORD_DECIMALS), "lon": round(timed[i].lon, COORD_DECIMALS),
+             "mile": round(timed[i].mile, 1)}
+            for i in indices
+        ],
+        "risk": risk_rows,
+    }
+
+
+def _analyze_route(option: osrm.RouteOption, request: PlanRequest) -> RouteAnalysis:
+    departure = request.departure_datetime
+    checkpoints = sample_checkpoints(option.coordinates, request.sampling_interval_miles)
+    timed = attach_etas(checkpoints, departure, option.duration_seconds)
+    window_start = weather.floor_hour(departure)
+    window_end = max(window_start + timedelta(hours=HEATMAP_HOURS), timed[-1].eta + timedelta(hours=1))
+    series = weather.fetch_hourly_forecasts([(c.lat, c.lon) for c in timed], window_start, window_end)
+
+    results = []
+    for checkpoint, point_series in zip(timed, series):
+        sample = point_series.at(checkpoint.eta)
+        results.append(CheckpointResult(checkpoint, sample, _classify_sample(sample, request.load_weight_lb)))
+
+    return RouteAnalysis(
+        option=option,
+        checkpoints=tuple(results),
+        segment_miles=aggregate_segment_miles([(r.checkpoint.mile, r.risk.overall) for r in results]),
+        heatmap=_build_heatmap(timed, series, window_start, request.load_weight_lb),
+    )
+
+
+def _checkpoint_json(index: int, result: CheckpointResult) -> dict[str, Any]:
+    c, sample, risk = result.checkpoint, result.sample, result.risk
+    return {
+        "index": index,
+        "lat": round(c.lat, COORD_DECIMALS),
+        "lon": round(c.lon, COORD_DECIMALS),
+        "mile": round(c.mile, 1),
+        "eta": iso(c.eta),
+        "weather": {
+            "wind_mph": None if sample is None else sample.wind_mph,
+            "rain_in_hr": None if sample is None else sample.rain_in_hr,
+            "snow_in_hr": None if sample is None else sample.snow_in_hr,
+            "forecast_time": None if sample is None else iso(sample.forecast_time),
+        },
+        "risk": {
+            "overall": level_json(risk.overall),
+            "wind": level_json(risk.wind),
+            "rain": level_json(risk.rain),
+            "snow": level_json(risk.snow),
+            "drivers": list(risk.drivers),
+        },
+    }
+
+
+def _route_json(analysis: RouteAnalysis, ranked: RankedRoute, departure: datetime) -> dict[str, Any]:
+    option = analysis.option
+    return {
+        "route_id": option.route_id,
+        "label": route_label(option.route_id),
+        "rank": ranked.rank,
+        "is_recommended": ranked.is_recommended,
+        "is_travelable": ranked.is_travelable,
+        "summary": option.summary,
+        "distance_miles": option.distance_miles,
+        "duration_seconds": option.duration_seconds,
+        "duration_hours": round(option.duration_seconds / 3600, 2),
+        "arrival_eta": iso(departure + timedelta(seconds=option.duration_seconds)),
+        "max_risk_level": level_json(ranked.max_risk_level),
+        "segment_miles": analysis.segment_miles,
+        "geometry": [[round(lat, COORD_DECIMALS), round(lon, COORD_DECIMALS)] for lat, lon in option.coordinates],
+        "checkpoints": [_checkpoint_json(i, r) for i, r in enumerate(analysis.checkpoints)],
+        "heatmap": analysis.heatmap,
+    }
+
+
+def _miles_at_or_above(segment_miles: dict[str, float], floor: RiskLevel) -> float:
+    return round(sum(segment_miles[lvl.label] for lvl in RiskLevel if lvl >= floor), 1)
+
+
+def _advisory(routes: Sequence[dict[str, Any]]) -> str:
+    best = next((r for r in routes if r["is_recommended"]), None)
+    if best is None:
+        return (
+            "No Travel conditions affect every route for this departure time and load. "
+            "Delay departure or reduce the load before dispatching."
+        )
+    via = f" via {best['summary']}" if best["summary"] else ""
+    level = best["max_risk_level"]["label"] if best["max_risk_level"] else "Unknown"
+    risky = _miles_at_or_above(best["segment_miles"], RiskLevel.HIGH)
+    return (
+        f"{best['label']}{via} is recommended: highest risk {level}, "
+        f"{risky} mi at High risk or above."
+    )
+
+
+def plan_routes(request: PlanRequest) -> dict[str, Any]:
+    origin = geocoding.geocode(request.origin)
+    destination = geocoding.geocode(request.destination)
+    options = osrm.fetch_routes(origin, destination)
+    analyses = {option.route_id: _analyze_route(option, request) for option in options}
+
+    ranked = rank_routes(
+        [
+            RouteRiskInput(route_id=a.option.route_id, duration_seconds=a.option.duration_seconds,
+                           segment_miles=a.segment_miles)
+            for a in analyses.values()
+        ]
+    )
+    routes = [_route_json(analyses[r.route_id], r, request.departure_datetime) for r in ranked]
+    recommended = next((r["route_id"] for r in routes if r["is_recommended"]), None)
+
+    return {
+        "request": {
+            "origin": {"query": request.origin, "name": origin.name, "lat": origin.lat, "lon": origin.lon},
+            "destination": {
+                "query": request.destination, "name": destination.name,
+                "lat": destination.lat, "lon": destination.lon,
+            },
+            "departure_datetime": iso(request.departure_datetime),
+            "load_weight_lb": request.load_weight_lb,
+            "sampling_interval_miles": request.sampling_interval_miles,
+        },
+        "recommended_route_id": recommended,
+        "advisory": _advisory(routes),
+        "risk_levels": [level_json(lvl) for lvl in RiskLevel],
+        "routes": routes,
+    }
