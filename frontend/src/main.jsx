@@ -60,7 +60,8 @@ function App() {
   const { input, plan } = trip
   const names = useMemo(() => [stopName(input.origin, 'Origin'), stopName(input.destination, 'Destination')], [input])
   const close = useCallback(() => setFocus(null), [])
-  const select = useCallback(id => { setSelected(id); setFocus(null) }, [])
+  const [road, setRoad] = useState(null)
+  const select = useCallback(id => { setSelected(id); setFocus(null); setRoad(null) }, [])
   const openPoint = useCallback((route, point, center = false) => {
     setSelected(route.route_id)
     setFocus({ route, point, center })
@@ -144,7 +145,8 @@ function App() {
           Trip details <ChevronDown size={18} />
         </button>
         <div className="drawer">
-          {plan.routes.length > 0 ? <Routes key={planId} {...{ plan, input, selected, select }}
+          {plan.routes.length > 0 ? <Routes key={planId} {...{ plan, input, selected, select, road }}
+            onRoad={setRoad} replan={plan.sample ? null : departure => submit({ ...input, departure })}
             onPoint={(route, point) => openPoint(route, point, true)} edit={() => edit(false)} />
             : <section className="empty" role="status">
               <h2>{busy ? 'Planning your trip…' : retry ? 'Service temporarily unavailable'
@@ -169,7 +171,7 @@ function App() {
             </section>}
         </div>
       </aside>
-      <TripMap routes={plan.routes} {...{ selected, select, names, focus, close, planId }} onPoint={openPoint} />
+      <TripMap routes={plan.routes} {...{ selected, select, names, focus, close, planId }} highlight={road} onPoint={openPoint} />
     </main>
     {draft && <TripForm initial={draft} error={error} onClose={() => setDraft(null)} onSubmit={submit} />}
   </div>

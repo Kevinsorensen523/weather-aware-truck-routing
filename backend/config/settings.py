@@ -131,6 +131,13 @@ ROUTING_SERVICES = {
     # 300 checkpoints ~= 3,000 mi at a 10-mile interval.
     "MAX_CHECKPOINTS_PER_ROUTE": _env_int("MAX_CHECKPOINTS_PER_ROUTE", 300, minimum=2),
     "HTTP_USER_AGENT": os.environ.get("HTTP_USER_AGENT", "weather-aware-truck-routing/1.0"),
+    # Official National Weather Service alerts (US only). Supplementary: never changes risk or ranking.
+    "NWS_BASE_URL": os.environ.get("NWS_BASE_URL", "https://api.weather.gov"),
+    "ALERTS_ENABLED": _env_bool("ALERTS_ENABLED", True),
+    "ALERTS_TIMEOUT_SECONDS": _env_float("ALERTS_TIMEOUT_SECONDS", 5.0),
+    "ALERTS_MAX_CONCURRENCY": _env_int("ALERTS_MAX_CONCURRENCY", 6),
+    # The public OSRM server uses a car profile; ETAs cap every stretch at this truck speed.
+    "TRUCK_MAX_SPEED_MPH": _env_float("TRUCK_MAX_SPEED_MPH", 65.0),
 }
 
 LOGGING = {

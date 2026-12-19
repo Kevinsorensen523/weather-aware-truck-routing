@@ -92,6 +92,7 @@ export async function planTrip(input, signal) {
       origin: placeQuery(input.origin), destination: placeQuery(input.destination),
       departure_datetime: new Date(input.departure).toISOString(),
       load_weight_lb: Number(input.load), sampling_interval_miles: input.interval,
+      rest_breaks: input.restBreaks ?? true,
     }),
   })
   const body = await response.json().catch(() => null)
@@ -128,16 +129,22 @@ export function departureWindow(now) {
   }
 }
 
-// Where the truck is after `fraction` (0–1) of the trip. The backend's ETAs are
-// proportional to distance, so the same fraction of the route length is used here.
+// Equirectangular segment lengths, scaled by each segment's own latitude.
+function segmentLengths(geometry) {
+  return geometry.slice(1).map(([lat, lon], i) => {
+    const [lat0, lon0] = geometry[i]
+    const scale = Math.cos((lat + lat0) / 2 * Math.PI / 180)
+    return Math.hypot(lat - lat0, (lon - lon0) * scale)
+  })
+}
+
+// Where the truck is after `fraction` (0–1) of the route length.
 // `westbound` follows the whole trip (origin vs destination), so the truck does not
 // flip back and forth on small zigzags of real road geometry.
 export function positionAlong(geometry, fraction) {
   if (!geometry?.length) return null
   const westbound = geometry[geometry.length - 1][1] < geometry[0][1]
-  const scale = Math.cos(geometry[0][0] * Math.PI / 180)
-  const lengths = geometry.slice(1).map(([lat, lon], i) =>
-    Math.hypot(lat - geometry[i][0], (lon - geometry[i][1]) * scale))
+  const lengths = segmentLengths(geometry)
   const total = lengths.reduce((sum, length) => sum + length, 0)
   let remaining = Math.min(Math.max(fraction, 0), 1) * total
   for (let i = 0; i < lengths.length; i++) {
@@ -152,7 +159,76 @@ export function positionAlong(geometry, fraction) {
   return { lat, lon, westbound }
 }
 
+// The part of the route between two fractions of its length, following the road.
+export function sliceAlong(geometry, from, to) {
+  if (!geometry?.length) return []
+  const lengths = segmentLengths(geometry)
+  const total = lengths.reduce((sum, length) => sum + length, 0)
+  const [start, end] = [Math.max(0, Math.min(from, to)), Math.min(1, Math.max(from, to))]
+  const points = [positionAlong(geometry, start)]
+  let walked = 0
+  for (let i = 0; i < lengths.length; i++) {
+    walked += lengths[i]
+    const at = total ? walked / total : 1
+    if (at > start && at < end) points.push({ lat: geometry[i + 1][0], lon: geometry[i + 1][1] })
+  }
+  points.push(positionAlong(geometry, end))
+  return points.map(({ lat, lon }) => [lat, lon])
+}
+
+// (seconds since departure, mile) knots from the checkpoint ETAs and rest stops.
+// The backend's ETAs already use per-road truck speeds and include the stops, so
+// the truck moves between knots and stands still during a stop.
+export function tripKnots(route) {
+  const points = route.checkpoints ?? []
+  if (!points.length) return []
+  const start = Date.parse(points[0].eta)
+  const at = iso => (Date.parse(iso) - start) / 1000
+  const knots = points.map(point => ({ t: at(point.eta), mile: point.mile, stop: null }))
+  for (const stop of route.rest_stops ?? []) {
+    knots.push({ t: at(stop.starts), mile: stop.mile, stop }, { t: at(stop.ends), mile: stop.mile, stop })
+  }
+  return knots.sort((a, b) => a.t - b.t || a.mile - b.mile)
+}
+
+export function truckAt(route, seconds, knots = tripKnots(route)) {
+  const total = route.checkpoints?.at(-1)?.mile ?? 0
+  if (!knots.length || seconds <= 0) return { mile: 0, fraction: 0, arrived: false, stop: null }
+  const last = knots[knots.length - 1]
+  if (seconds >= last.t) return { mile: total, fraction: 1, arrived: true, stop: null }
+  const next = knots.findIndex(knot => knot.t > seconds)
+  const [a, b] = [knots[next - 1], knots[next]]
+  const share = b.t > a.t ? (seconds - a.t) / (b.t - a.t) : 1
+  const mile = a.mile + (b.mile - a.mile) * share
+  const stop = a.stop && a.stop === b.stop ? a.stop : null
+  return { mile, fraction: total > 0 ? mile / total : 1, arrived: false, stop }
+}
+
+// Seconds after departure that a forecast hour index stands for.
+export function secondsAtHour(route, hour) {
+  const hours = route.heatmap?.hours
+  const departure = route.checkpoints?.[0]?.eta
+  if (!hours?.[hour] || !departure) return hour * 3600
+  return (Date.parse(hours[hour]) - Date.parse(departure)) / 1000
+}
+
 export function truckProgress(route, hour) {
-  const fraction = route.duration_seconds > 0 ? hour * 3600 / route.duration_seconds : 1
-  return { fraction: Math.min(fraction, 1), arrived: fraction >= 1 }
+  const { fraction, arrived } = truckAt(route, secondsAtHour(route, hour))
+  return { fraction, arrived }
+}
+
+export function roadAt(route, mile) {
+  return route.roads?.find(road => road.from_mile <= mile && mile <= road.to_mile)?.road ?? ''
+}
+
+export const MAJOR_ROAD_MILES = 5
+
+export function majorRoads(roads = []) {
+  return roads.filter(road => road.miles >= MAJOR_ROAD_MILES)
+}
+
+export const clock = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' })
+
+export function hoursLabel(hours) {
+  return duration(hours * 3600)
 }

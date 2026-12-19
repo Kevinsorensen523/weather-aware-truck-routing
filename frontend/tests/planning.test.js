@@ -35,8 +35,14 @@ test('the Vite client sends local time as UTC and keeps the API ranking', async 
   assert.deepEqual(JSON.parse(options.body), {
     origin: input.origin, destination: input.destination,
     departure_datetime: new Date(input.departure).toISOString(),
-    load_weight_lb: 28000, sampling_interval_miles: 50,
+    load_weight_lb: 28000, sampling_interval_miles: 50, rest_breaks: true,
   })
+})
+
+test('rest stops can be turned off for the request', async t => {
+  const request = t.mock.method(globalThis, 'fetch', async () => Response.json({ success: true, data: { routes: [] } }))
+  await planTrip({ ...sampleTrip().input, restBreaks: false })
+  assert.equal(JSON.parse(request.mock.calls[0].arguments[1].body).rest_breaks, false)
 })
 
 test('DRF validation failures show the specific reason', async t => {

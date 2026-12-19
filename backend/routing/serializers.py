@@ -53,6 +53,8 @@ class RoutePlanRequestSerializer(serializers.Serializer):
     sampling_interval_miles = serializers.ChoiceField(
         choices=ALLOWED_SAMPLING_INTERVALS_MILES, default=DEFAULT_SAMPLING_INTERVAL_MILES
     )
+    # Add FMCSA Hours-of-Service stops (30-min break, 10-h rest) to the ETAs.
+    rest_breaks = serializers.BooleanField(default=True)
 
     def validate_departure_datetime(self, value: datetime) -> datetime:
         aware = value if dj_timezone.is_aware(value) else value.replace(tzinfo=timezone.utc)

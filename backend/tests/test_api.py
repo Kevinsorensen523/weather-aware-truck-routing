@@ -95,7 +95,9 @@ class TestPlanHappyPath:
             assert key in route
         checkpoint = route["checkpoints"][1]
         assert checkpoint["mile"] == 25.0
-        assert set(checkpoint["weather"]) == {"wind_mph", "gust_mph", "rain_in_hr", "snow_in_hr", "forecast_time"}
+        assert set(checkpoint["weather"]) == {
+            "wind_mph", "gust_mph", "rain_in_hr", "snow_in_hr", "forecast_time", "forecast_offset_minutes",
+        }
         assert set(checkpoint["risk"]) == {"overall", "wind", "rain", "snow", "drivers"}
         assert route["geometry"][0] == [41.8781, -87.6298]
         assert "." not in checkpoint["eta"] and checkpoint["eta"].endswith("Z")
@@ -110,7 +112,9 @@ class TestPlanHappyPath:
                 assert checkpoint["weather"]["gust_mph"] == 20.0 + GUST_OFFSET_MPH
                 assert checkpoint["risk"]["wind"]["label"] == "Low"
 
-    def test_calm_weather_ranks_by_duration(self, client, mocked):
+    def test_calm_weather_ranks_by_duration(self, client, mocked, settings):
+        # Raise the truck speed cap so the mock durations decide (route 1 averages 73 mph).
+        settings.ROUTING_SERVICES = {**settings.ROUTING_SERVICES, "TRUCK_MAX_SPEED_MPH": 80.0}
         register_happy_path(mocked)
         data = client.post(PLAN_URL, payload(), format="json").json()["data"]
         assert [r["route_id"] for r in data["routes"]] == [1, 0]

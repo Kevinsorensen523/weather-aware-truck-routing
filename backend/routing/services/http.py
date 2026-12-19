@@ -36,6 +36,7 @@ def get_json(
     cache_ttl_seconds: int,
     accept_status: tuple[int, ...] = (),
     should_cache: Callable[[Any], bool] = lambda data: True,
+    timeout_seconds: float | None = None,
 ) -> Any:
     """GET ``url`` and return decoded JSON, caching successful responses.
 
@@ -51,7 +52,7 @@ def get_json(
     headers = {"User-Agent": _config("HTTP_USER_AGENT"), "Accept": "application/json"}
     try:
         response = requests.get(
-            url, params=params, headers=headers, timeout=_config("HTTP_TIMEOUT_SECONDS")
+            url, params=params, headers=headers, timeout=timeout_seconds or _config("HTTP_TIMEOUT_SECONDS")
         )
     except requests.exceptions.Timeout as exc:
         logger.warning("%s request timed out: %s", service, url)

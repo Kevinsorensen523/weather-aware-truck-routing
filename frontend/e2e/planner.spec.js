@@ -254,3 +254,48 @@ test('gusts appear in the checkpoint forecast as supplementary information', asy
   await expect(rows.filter({ hasText: 'Mile 400' })).toContainText('not used for risk')
   await expect(rows.filter({ hasText: 'Mile 0' })).not.toContainText('Gusts')
 })
+
+test('route details show departure options, roads, rest stops and alerts', async ({ page }) => {
+  const departures = page.getByRole('region', { name: 'Departure time' })
+  await expect(departures).toContainText('already the safest')
+  await expect(departures.getByRole('listitem')).toHaveCount(5)
+
+  await expect(page.getByText('30-min break at mile 468 (I-70)')).toBeVisible()
+  const roads = page.getByRole('region', { name: 'Roads on Route A' })
+  await expect(roads.getByRole('button', { name: /I-70/ })).toBeVisible()
+  await expect(roads.getByRole('button', { name: /North Speer Boulevard/ })).toHaveCount(0)
+  await roads.getByRole('button', { name: /Show all 6 roads/ }).click()
+  await expect(roads.getByRole('button', { name: /North Speer Boulevard/ })).toBeVisible()
+  await roads.getByRole('button', { name: /I-70/ }).click()
+  await expect(page.locator('.road-label')).toHaveText('I-70')
+  await expect(roads.getByRole('button', { name: /I-70/ })).toHaveAttribute('aria-pressed', 'true')
+
+  await page.getByRole('button', { name: /Route C/ }).click()
+  const alerts = page.getByRole('region', { name: 'Official weather alerts on Route C' })
+  await expect(alerts).toContainText('High Wind Warning')
+  await expect(alerts).toContainText('miles 300–450')
+})
+
+test('checkpoints explain the ETA and the forecast hour used', async ({ page }) => {
+  await button(page, 'View 14 checkpoints').click()
+  const row = page.getByRole('dialog').getByRole('button', { name: /Mile 100/ })
+  await expect(row).toContainText('I-70')
+  await expect(row).toContainText('58 mph')
+  await expect(row).toContainText('driving')
+  await expect(row).toContainText(/Forecast for .* \(nearest hour to the .* ETA\)/)
+})
+
+test('rest stops can be turned off for a trip', async ({ page }) => {
+  let body
+  await page.route(planUrl, async route => {
+    body = route.request().postDataJSON()
+    await route.fulfill({ json: { success: true, data: sample(), error: null } })
+  })
+  await button(page, 'Edit trip').click()
+  const option = page.getByRole('checkbox', { name: /Include driver rest stops/ })
+  await expect(option).toBeChecked()
+  await option.uncheck()
+  await page.getByRole('button', { name: /Compare routes/ }).click()
+  await expect.poll(() => body?.rest_breaks).toBe(false)
+  await expect(page.getByText('No rest stops')).toBeVisible()
+})
