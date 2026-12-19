@@ -16,6 +16,8 @@ from tests.conftest import (
     OPEN_METEO_URL,
     OSRM_URL_PREFIX,
     ROUTE_EAST,
+    ROUTE_FAR_EAST,
+    ROUTE_WEST,
     future_departure,
     osrm_payload,
     register_happy_path,
@@ -91,7 +93,7 @@ class TestPlanHappyPath:
         assert [lvl["label"] for lvl in data["risk_levels"]] == [
             "Low", "Moderate", "High", "Severe", "No Travel",
         ]
-        assert len(data["routes"]) == 2
+        assert len(data["routes"]) == 3
         route = data["routes"][0]
         for key in (
             "route_id", "label", "rank", "is_recommended", "is_travelable", "summary", "distance_miles",
@@ -123,7 +125,7 @@ class TestPlanHappyPath:
         settings.ROUTING_SERVICES = {**settings.ROUTING_SERVICES, "TRUCK_MAX_SPEED_MPH": 80.0}
         register_happy_path(mocked)
         data = client.post(PLAN_URL, payload(), format="json").json()["data"]
-        assert [r["route_id"] for r in data["routes"]] == [1, 0]
+        assert [r["route_id"] for r in data["routes"]] == [1, 0, 2]
         assert data["recommended_route_id"] == 1
         assert all(r["max_risk_level"]["label"] == "Low" for r in data["routes"])
         assert all(r["average_risk"] == 0.0 for r in data["routes"])
@@ -135,15 +137,16 @@ class TestPlanHappyPath:
     def test_heavy_load_in_high_wind_avoids_windy_route(self, client, mocked):
         register_happy_path(mocked, wind_fn=windy_west)
         data = client.post(PLAN_URL, payload(load_weight_lb=35000), format="json").json()["data"]
-        best, worst = data["routes"]
+        best, runner_up, worst = data["routes"]
         assert best["route_id"] == 0 and best["is_recommended"] is True
+        assert runner_up["route_id"] == 2 and runner_up["is_travelable"] is True
         assert worst["is_travelable"] is False
         assert worst["max_risk_level"]["label"] == "No Travel"
         assert worst["segment_miles"]["No Travel"] > 0
         assert best["label"] == "Route A"
         assert data["advisory"] == (
-            "Route A via I 55 is recommended: it is the only eligible route. "
-            "Not eligible: Route B (No Travel miles)."
+            "Route A via I 55 is recommended: ties on Severe miles, High miles and average risk; "
+            "shortest travel time (5.0 h vs 5.6 h on Route C). Not eligible: Route B (No Travel miles)."
         )
 
     @pytest.mark.parametrize("load, expected", [(30000, "Severe"), (30000.5, "No Travel"), (30001, "No Travel")])
@@ -155,14 +158,18 @@ class TestPlanHappyPath:
         assert west["is_travelable"] is (expected != "No Travel")
 
     def test_average_risk_and_reason_in_response(self, client, mocked):
-        register_happy_path(mocked, wind_fn=windy_west)
+        # Wind on route B (west) and on the southern half of route C (far east); route A stays calm.
+        def windy_west_and_far_east(lat, lon):
+            return 50.0 if lon > -88.0 and lat < 40.5 else windy_west(lat, lon)
+
+        register_happy_path(mocked, wind_fn=windy_west_and_far_east)
         data = client.post(PLAN_URL, payload(load_weight_lb=30000), format="json").json()["data"]
-        east, west = sorted(data["routes"], key=lambda r: r["route_id"])
+        east, west, _far_east = sorted(data["routes"], key=lambda r: r["route_id"])
         assert east["average_risk"] == 0.0
         assert 0 < west["average_risk"] <= 4
         assert data["recommended_route_id"] == 0
         assert data["advisory"].startswith("Route A via I 55 is recommended: fewest Severe miles (0.0 mi vs ")
-        assert data["advisory"].endswith(" on Route B).")
+        assert re.search(r" on Route [BC]\)\.$", data["advisory"])
 
     def test_all_routes_no_travel(self, client, mocked):
         register_happy_path(mocked, snow=3.5)
@@ -187,7 +194,11 @@ class TestPlanHappyPath:
 
     def test_heatmap_reaches_the_arrival_of_a_long_trip(self, client, mocked):
         # About 300 mi at a 5 mph average: roughly 60 h of driving plus HOS rests.
-        slow = [{"coords": ROUTE_EAST, "distance": 480_000, "duration": 216_000, "summary": "I 55"}]
+        slow = [
+            {"coords": ROUTE_EAST, "distance": 480_000, "duration": 216_000, "summary": "I 55"},
+            {"coords": ROUTE_WEST, "distance": 450_000, "duration": 220_000, "summary": "I 74, I 55"},
+            {"coords": ROUTE_FAR_EAST, "distance": 530_000, "duration": 230_000, "summary": "I 57, I 64"},
+        ]
         register_happy_path(mocked, osrm=osrm_payload(slow))
         data = client.post(PLAN_URL, payload(), format="json").json()["data"]
         route = data["routes"][0]
@@ -353,6 +364,18 @@ class TestUpstreamFailures:
         res = client.post(PLAN_URL, payload(), format="json")
         assert res.status_code == 504
         assert res.json()["error"]["code"] == "upstream_timeout"
+
+    def test_single_corridor_is_422_without_weather_calls(self, client, mocked):
+        one = [{"coords": ROUTE_EAST, "distance": 480_000, "duration": 18_000, "summary": "I 55"}]
+        register_happy_path(mocked, osrm=osrm_payload(one))
+        res = client.post(PLAN_URL, payload(), format="json")
+        assert res.status_code == 422
+        error = res.json()["error"]
+        assert error["code"] == "insufficient_distinct_routes"
+        assert error["details"] == {"required_routes": 3, "found_routes": 1}
+        hosts = {re.sub(r"\?.*", "", call.request.url) for call in mocked.calls}
+        assert OPEN_METEO_URL not in hosts
+        assert not any("weather.gov" in url for url in hosts)
 
     def test_no_route(self, client, mocked):
         register_happy_path(mocked, osrm={"code": "NoRoute", "routes": []})

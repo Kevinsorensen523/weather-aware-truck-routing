@@ -271,3 +271,12 @@ export function driverView(route, seconds) {
     arrival: route.arrival_eta || route.checkpoints?.at(-1)?.eta || null,
   }
 }
+
+// Forecast playback: one trip hour every HOUR_STEP_MS at 1x; the speed button cycles faster.
+export const HOUR_STEP_MS = 1800
+export const PLAYBACK_SPEEDS = [1, 2, 4, 8]
+export const hourStepMs = speed => HOUR_STEP_MS / speed
+export function nextSpeed(speed) {
+  const index = PLAYBACK_SPEEDS.indexOf(speed)
+  return index < 0 ? PLAYBACK_SPEEDS[0] : PLAYBACK_SPEEDS[(index + 1) % PLAYBACK_SPEEDS.length]
+}

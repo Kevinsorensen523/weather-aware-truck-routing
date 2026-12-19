@@ -65,6 +65,11 @@ class NoRouteFound(ServiceError):
     code = "no_route_found"
 
 
+class InsufficientDistinctRoutes(ServiceError):
+    status_code = status.HTTP_422_UNPROCESSABLE_ENTITY
+    code = "insufficient_distinct_routes"
+
+
 class TooManyCheckpoints(ServiceError):
     status_code = status.HTTP_422_UNPROCESSABLE_ENTITY
     code = "too_many_checkpoints"

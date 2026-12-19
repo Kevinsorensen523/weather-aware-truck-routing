@@ -10,6 +10,7 @@ import AppVersion from './AppVersion.jsx'
 import { colors, levels, planTrip, PlanServiceError, PlanValidationError } from './planning.js'
 import { stopName } from './places.js'
 import { sampleTrip } from './sample.js'
+import { loadTrip, saveTrip } from './session.js'
 import logo from '../truck.svg'
 
 function RiskGuide() {
@@ -43,6 +44,8 @@ function RiskGuide() {
 const empty = { routes: [] }
 // The first screen invites a real trip; the sample only loads when asked for.
 const welcome = () => ({ input: sampleTrip().input, plan: { routes: [], welcome: true } })
+// After a refresh, reopen the trip that was on screen.
+const firstTrip = () => loadTrip() ?? welcome()
 
 function Welcome({ plan, sample }) {
   return <section className="empty welcome" aria-labelledby="welcome-title">
@@ -80,10 +83,11 @@ function useSplash() {
 }
 
 function App() {
-  const [trip, setTrip] = useState(welcome)
+  const [trip, setTrip] = useState(firstTrip)
+  useEffect(() => saveTrip(trip), [trip])
   useSplash()
   const [draft, setDraft] = useState(null)
-  const [selected, setSelected] = useState(0)
+  const [selected, setSelected] = useState(() => trip.plan.routes[0]?.route_id ?? 0)
   const [focus, setFocus] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
