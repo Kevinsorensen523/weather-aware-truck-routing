@@ -157,19 +157,47 @@ test('no stale recommendation on upstream error, empty results or No Travel', as
   await expect(page.locator('.card').getByText('Recommended', { exact: true })).toHaveCount(0)
 })
 
-test('route comparison sits below the cards and hides for a single route', async ({ page }) => {
+test('insufficient distinct routes keeps inputs, focuses trip feedback and replans from Edit trip', async ({ page }) => {
+  const sent = []
+  await page.route(planUrl, route => {
+    sent.push(route.request().postDataJSON())
+    if (sent.length === 1) return route.fulfill({ status: 422, json: {
+      success: false, data: null,
+      error: { code: 'insufficient_distinct_routes',
+        message: 'Three distinct routes could not be found. Try a different origin or destination.',
+        details: { required_routes: 3, found_routes: 1 } },
+    } })
+    return route.fulfill({ json: { success: true, data: sample() } })
+  })
+  await button(page, 'Edit trip').click()
+  const origin = field(page, 'Origin')
+  const destination = field(page, 'Destination')
+  const originValue = await origin.inputValue()
+  const destinationValue = await destination.inputValue()
+  await button(page, 'Compare routes').click()
+  const feedback = page.getByRole('dialog').getByText('Three distinct routes could not be found. Try a different origin or destination. Found 1 of 3.', { exact: true })
+  await expect(feedback).toBeFocused()
+  await expect(origin).toHaveValue(originValue)
+  await expect(destination).toHaveValue(destinationValue)
+  await expect(origin).toHaveAttribute('aria-invalid', 'false')
+  await expect(page.locator('.card')).toHaveCount(0)
+  await button(page, 'Close planner').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByText('Three distinct routes could not be found. Try a different origin or destination. Found 1 of 3.', { exact: true })).toBeVisible()
+  await button(page, 'Edit trip').click()
+  await expect(origin).toHaveValue(originValue)
+  await expect(destination).toHaveValue(destinationValue)
+  await button(page, 'Compare routes').click()
+  await expect(page.locator('.card')).toHaveCount(3)
+  expect(sent).toHaveLength(2)
+})
+
+test('route comparison sits below the cards', async ({ page }) => {
   const comparison = page.locator('.route-comparison')
   await expect(comparison.locator('summary')).toHaveText('Route comparison')
   // Below the last route card, so the cards stay at the top of the panel.
   const lastCard = page.locator('.card').last()
   expect((await comparison.boundingBox()).y).toBeGreaterThan((await lastCard.boundingBox()).y)
-  const single = sample()
-  single.routes = single.routes.slice(0, 1)
-  await page.route(planUrl, route => route.fulfill({ json: { success: true, data: single } }))
-  await button(page, 'Edit trip').click()
-  await button(page, 'Compare routes').click()
-  await expect(page.getByText('Only one reasonable route exists')).toBeVisible()
-  await expect(comparison).toHaveCount(0)
 })
 
 test.describe('phone layout', () => {
@@ -323,3 +351,76 @@ test('rest stops can be turned off for a trip', async ({ page }) => {
   await expect.poll(() => body?.rest_breaks).toBe(false)
   await expect(page.getByText('No rest stops')).toBeVisible()
 })
+
+test('a valid share link fills the trip and plans it once', async ({ page }) => {
+  const sent = []
+  await page.route(planUrl, route => {
+    sent.push(route.request().postDataJSON())
+    return route.fulfill({ json: { success: true, data: sample() } })
+  })
+  const params = new URLSearchParams({ origin: 'New York & Newark', destination: 'Rue de École',
+    departure: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(), load: '28000', interval: '50', rest_breaks: 'false' })
+  await page.goto('/?' + params)
+  await expect(page.locator('.card')).toHaveCount(3)
+  expect(sent).toHaveLength(1)
+  expect(sent[0]).toMatchObject({ origin: 'New York & Newark', destination: 'Rue de École', load_weight_lb: 28000,
+    sampling_interval_miles: 50, rest_breaks: false })
+})
+
+test('an invalid share link opens the form with field errors and does not plan', async ({ page }) => {
+  let requests = 0
+  await page.route(planUrl, route => { requests++; return route.fulfill({ json: { success: true, data: sample() } }) })
+  await page.goto('/?origin=Denver&destination=Kansas+City&departure=2020-01-01T00%3A00%3A00.000Z&load=nope&interval=7&rest_breaks=invalid')
+  const form = page.getByRole('dialog')
+  await expect(form).toBeVisible()
+  await expect(form.getByText('Departure: Choose a future time.')).toBeVisible()
+  await expect(form.getByText(/Load weight:/)).toBeVisible()
+  await expect(form.getByText(/Sampling interval:/)).toBeVisible()
+  await expect(form.getByText(/Rest breaks:/)).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Origin' })).toHaveValue('Denver')
+  await expect(page.getByRole('combobox', { name: 'Destination' })).toHaveValue('Kansas City')
+  expect(requests).toBe(0)
+})
+
+test('Copy link shares the current trip settings', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await button(page, 'Copy link').click()
+  const link = await page.evaluate(() => navigator.clipboard.readText())
+  const url = new URL(link)
+  expect(url.searchParams.get('origin')).toBe('Denver, CO')
+  expect(url.searchParams.get('destination')).toBe('Kansas City, MO')
+  expect(url.searchParams.get('load')).toBe('28000')
+  expect(url.searchParams.get('interval')).toBe('50')
+  expect(url.searchParams.get('rest_breaks')).toBe('true')
+  expect(new Date(url.searchParams.get('departure')).toISOString()).toBeTruthy()
+})
+
+test('a refresh after a share link restores the trip without planning again', async ({ page }) => {
+  let requests = 0
+  await page.route(planUrl, route => { requests++; return route.fulfill({ json: { success: true, data: sample() } }) })
+  const params = new URLSearchParams({ origin: 'Denver', destination: 'Kansas City',
+    departure: new Date(Date.now() + 2 * 3600e3).toISOString(), load: '28000', interval: '50', rest_breaks: 'true' })
+  await page.goto('/?' + params)
+  await expect(page.locator('.card')).toHaveCount(3)
+  await expect.poll(() => new URL(page.url()).search).toBe('')
+  await page.reload()
+  await expect(page.locator('.card')).toHaveCount(3)
+  expect(requests).toBe(1)
+})
+
+test('Copy link shows the link to copy by hand when the clipboard is unavailable', async ({ page }) => {
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
+  await page.reload()
+  await button(page, 'Copy link').click()
+  const field = page.getByRole('textbox', { name: 'Copy this link' })
+  await expect(field).toHaveValue(/origin=Denver/)
+  expect(errors).toEqual([])
+})
+
+test('the departure picker asks for minutes, not seconds', async ({ page }) => {
+  await button(page, 'Edit trip').click()
+  await expect(page.locator('input[type=datetime-local]')).not.toHaveAttribute('step', '0.001')
+})
+

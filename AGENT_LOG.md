@@ -200,13 +200,54 @@
 - Merged #46 (upcoming hazard in the driver view) and #45 (route comparison table). Resolved their conflicting appends in `style.css` and `truck.spec.js` by keeping both. After the merge: 33 unit and 26 E2E tests passed; build OK.
 - Kevin confirmed the exact-three route contract in `docs/three-route-handoff.md`: a live plan must return three distinct routes, and fewer is a 422 `insufficient_distinct_routes`. This is backend work that has not started.
 
-**Next up (review notes, not yet fixed):**
-1. Exact-three backend (via-point candidate search, pairwise overlap, a 140% duration cap, then the 422). When it lands, single-corridor trips fail instead of returning one route. That includes the Cheyenne → Rock Springs storm demo (I-80 only), the storm replay fixture (one OSRM route) and the API tests that expect two routes. Plan new demo trips and fixture updates with it.
-2. The route comparison sits above the route cards, so the panel gets longer again. Move it below the cards, or fold it next to Departure time.
-3. The comparison shows even with one route. Hide it when there are fewer than two (moot once exact-three lands).
-4. Hard-coded colours (`#34445b`, `#b7c5d9`, `#65e2b9`, `#50637e`, `#172235`) in `.route-comparison` and `.hazard-ahead` ignore the light theme. Use `var(--border)`, `var(--muted)`, `var(--green)` and `var(--card)`.
-5. The comparison summary reads "Compare routes", the same text as the form's submit button. Rename it to "Route comparison".
-6. `docs/three-route-handoff.md` lives outside the root README, while the project rule is to keep docs in the README. Fold it into README section 6 when the backend lands.
+**Next up from that review:** items 1–6 are done, see the entries below.
+
+### 2026-12-19 — Review notes 2–5 (PR #47)
+- Kevin asked Claude to work through every open gap with TDD and split the frontend features with Codex. Claude kept the lead: Codex opens PRs, Claude reviews and merges, Kevin approves releases.
+- The route comparison now sits below the cards and is hidden with fewer than two routes. It is titled "Route comparison". `.route-comparison` and `.hazard-ahead` use theme variables, so the light theme works. The new E2E test failed first on `development`. Result: 33 unit and 27 E2E tests passed.
+
+### 2026-12-19 — Exactly three distinct routes (PR #49, branch `feat/exact-three-routes`)
+- New `route_search.py`:
+  - It uses OSRM alternatives first. If there are fewer than three, it tries up to 6 via points beside the trip midpoint (±12/25/38% of the straight-line distance), within 25 s.
+  - Routes are resampled every 0.25 mi with a 0.5 mi tolerance. Each pair must have at least 25% unshared length on both routes.
+  - It rejects routes that take more than 140% of the fastest time, have moved endpoints, loop back on themselves, or need a via point snapped more than 15 mi.
+  - Triples come from checking every combination, not from a greedy pick.
+  - If fewer than three routes are found, the answer is 422 `insufficient_distinct_routes`, before any weather call.
+- The storm replay feeds its recorded I-80 route straight to the planner. The rule is in README section 6, and `docs/three-route-handoff.md` was removed.
+- Live check: Denver → Kansas City, Chicago → St. Louis, Chicago → Seattle and Dallas → Houston return 3 routes in 2.6–9.2 s. **Cheyenne → Rock Springs and Sacramento → Reno (the storm demo trips) now return 422**, because they are single-corridor trips.
+- Tests: 21 new tests were written first, and route_search coverage is 100%. Result: 321 backend tests passed, coverage 97%.
+
+### 2026-12-19 — Keep the trip on refresh (PR #50)
+- Kevin reported that every refresh went back to the first screen. The shown trip is now saved in `sessionStorage` (`session.js`) and restored on load, with no new request. A new tab still opens on the first screen, and full or blocked storage falls back to it.
+- Tests: 5 unit tests and 2 E2E tests were written first. Result: 38 unit and 29 E2E tests passed.
+
+### 2026-12-19 — Slower truck playback (PR #51)
+- 1× is now 1.8 s per trip hour, half the old pace, and the button cycles 1×/2×/4×/8×. While playing, the truck glides at a steady pace for the whole step.
+- Tests: 36 unit and 28 E2E tests passed.
+
+### 2026-12-19 — Rules check (PR #55, branch `feat/rules-check`)
+- Kevin pointed out that the live app never shows the brief's rules deciding anything, because live weather is calm.
+- `GET /api/rules/check/` runs 35 fixed cases through the real `risk_engine` and returns expected and actual results. It covers:
+  - each of the four recommendation criteria deciding its own case, plus a No Travel route that is never recommended;
+  - both load rules at their strict limits (30,000 vs 30,001 lb, 40,000 vs 40,001 lb);
+  - both sides of every wind, rain and snow band edge.
+- **Risk guide → Run rules check** shows "All 35 checks pass" and each case.
+- Tests: written first. Result: 329 backend, 45 unit and 32 E2E tests passed.
+
+### 2026-12-19 — Review of Codex PRs #52 and #53
+- #52 (422 handling, C1): approved. Minor nit: `found_routes: null` would read "Found null of 3".
+- #53 (share link, C2): changes requested in a PR comment. Two problems were confirmed with probes:
+  - the link stays in the URL, so a refresh plans again and overrides #50;
+  - Copy link throws when `navigator.clipboard` is missing (the http fallback).
+  Also requested: drop `step="0.001"`, keep place labels in the link, and add a README check.
+- Merged locally on top of `development`, #52 and #53 pass 46 unit and 34 E2E tests.
+
+**Next up:**
+1. New storm demo trips with three routes for the Loom walkthrough.
+2. Codex: fixes for #53, then R1 (a route panel in the style of Google Maps), C3 (print summary) and C4 (re-check forecast).
+3. Truck restrictions (height, weight, hazmat) through the OpenRouteService HGV profile; this needs Kevin's API key.
+4. Release v1.5.0 after #52 and #55 are merged; #54 does not include #52 yet.
+5. Held at Kevin's request ("no over-engineering"): security headers and Redis on the server, the HOS 14-hour window, and an uptime check.
 
 ## Codex (GPT-6.3 Astra) Log
 

@@ -11,7 +11,7 @@ from rest_framework.throttling import ScopedRateThrottle
 
 from config.version import APP_COMMIT, APP_VERSION
 from routing.serializers import PlaceSuggestQuerySerializer, RoutePlanRequestSerializer
-from routing.services import places
+from routing.services import places, rules_check
 from routing.services.planner import PlanRequest, plan_routes
 
 
@@ -24,6 +24,13 @@ class HealthView(APIView):
 
     def get(self, request: Request) -> Response:
         return success({"status": "ok", "version": APP_VERSION, "commit": APP_COMMIT})
+
+
+class RulesCheckView(APIView):
+    """The brief's risk, load and recommendation rules run on fixed cases (no outside calls)."""
+
+    def get(self, request: Request) -> Response:
+        return success(rules_check.run())
 
 
 class RoutePlanView(APIView):

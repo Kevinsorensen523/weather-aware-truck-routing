@@ -8,9 +8,11 @@ import TripForm from './TripForm.jsx'
 import Routes from './Routes.jsx'
 import AppVersion from './AppVersion.jsx'
 import { colors, levels, planTrip, PlanServiceError, PlanValidationError } from './planning.js'
+import { parseTripLink, withoutTripLink } from './tripLink.js'
 import { stopName } from './places.js'
 import { sampleTrip } from './sample.js'
 import { loadTrip, saveTrip } from './session.js'
+import RulesCheck from './RulesCheck.jsx'
 import logo from '../truck.svg'
 
 function RiskGuide() {
@@ -37,6 +39,7 @@ function RiskGuide() {
       <p>Average risk uses a 0–4 scale weighted by miles with known weather. Route ranking compares Severe miles, High miles, average risk, then travel time.</p>
       <p>The heatmap starts at the departure hour. Scrubbing changes the overlay only. Checkpoints and rankings stay tied to the original trip.</p>
       <p>Routes use a driving profile and do not account for truck restrictions.</p>
+      <RulesCheck />
     </dialog>
   </>
 }
@@ -166,6 +169,18 @@ function App() {
       if (request.current === controller) setBusy(false)
     }
   }
+
+  useEffect(() => {
+    const shared = parseTripLink(window.location.href)
+    if (!shared.hasTripLink) return
+    window.history.replaceState(null, '', withoutTripLink(window.location.href))
+    if (Object.keys(shared.errors).length) {
+      setDraft(shared.input)
+      setError({ fields: shared.errors, general: '' })
+    } else {
+      submit(shared.input)
+    }
+  }, [])
 
   return <div className="app" data-theme={light ? 'light' : 'dark'}>
     <header>

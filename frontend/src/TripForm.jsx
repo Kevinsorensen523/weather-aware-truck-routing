@@ -5,6 +5,7 @@ import { departureWindow } from './planning.js'
 
 export default function TripForm({ initial, onSubmit, onClose, error }) {
   const dialog = useRef(null)
+  const feedback = useRef(null)
   const [input, setInput] = useState(initial)
   const [bounds, setBounds] = useState(() => departureWindow(new Date()))
   const [issues, setIssues] = useState(error.fields ?? {})
@@ -29,7 +30,8 @@ export default function TripForm({ initial, onSubmit, onClose, error }) {
   }
   useEffect(() => {
     dialog.current.showModal()
-    dialog.current.querySelector('[aria-invalid=true]')?.focus()
+    if (error.general) feedback.current?.focus()
+    else dialog.current.querySelector('[aria-invalid=true]')?.focus()
     const timer = setInterval(() => setBounds(departureWindow(new Date())), 60000)
     return () => clearInterval(timer)
   }, [])
@@ -75,10 +77,13 @@ export default function TripForm({ initial, onSubmit, onClose, error }) {
         {message('interval')}
       </fieldset>
       <label className="check">
-        <input type="checkbox" checked={input.restBreaks ?? true} onChange={e => update('restBreaks', e.target.checked)} />
-        <span>Include driver rest stops<small>FMCSA Hours of Service: 30-min break after 8 h, 10-h rest after 11 h of driving</small></span>
+        <input type="checkbox" checked={input.restBreaks ?? true} aria-invalid={!!issues.restBreaks}
+          aria-describedby={issues.restBreaks ? 'restBreaks-error' : undefined}
+          onChange={e => update('restBreaks', e.target.checked)} />
+        <span>Include driver rest stops<small>FMCSA Hours of Service: 30-min break after 8 h, 10-h rest after 11 h of driving</small>
+          {issues.restBreaks && <small className="field-error" id="restBreaks-error">{issues.restBreaks}</small>}</span>
       </label>
-      {general && <p role="alert">{general}</p>}
+      {general && <p ref={feedback} className="trip-feedback" role="alert" tabIndex={-1}>{general}</p>}
       <button className="primary" type="submit">Compare routes <ArrowRight /></button>
     </form>
   </dialog>

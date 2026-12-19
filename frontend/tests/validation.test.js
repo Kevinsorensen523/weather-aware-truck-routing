@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { PlanValidationError, planTrip } from '../src/planning.js'
+import { insufficientRoutesError, PlanValidationError, planTrip } from '../src/planning.js'
 import { sampleTrip } from '../src/sample.js'
 
 test('validation names the controls while retaining form-level errors', () => {
@@ -11,6 +11,31 @@ test('validation names the controls while retaining form-level errors', () => {
   assert.deepEqual(error.fields, { load: 'Load weight: Too heavy.', departure: 'Departure: Too early.',
     origin: 'Origin: Required.', destination: 'Destination: Too long.' })
   assert.equal(error.general, 'Use different locations.')
+})
+
+test('insufficient route mapping keeps the service message and reports the route count', () => {
+  const error = insufficientRoutesError({
+    message: 'Three distinct routes could not be found. Try a different origin or destination.',
+    details: { required_routes: 3, found_routes: 1 },
+  })
+  assert.equal(error.message, 'Three distinct routes could not be found. Try a different origin or destination. Found 1 of 3.')
+  assert.equal(error.fields.origin, undefined)
+  assert.equal(error.fields.destination, undefined)
+  assert.equal(error.general, error.message)
+})
+
+test('insufficient routes 422 is mapped as trip level feedback', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    success: false, data: null,
+    error: { code: 'insufficient_distinct_routes',
+      message: 'Three distinct routes could not be found. Try a different origin or destination.',
+      details: { required_routes: 3, found_routes: 1 } },
+  }, { status: 422 }))
+  await assert.rejects(planTrip(sampleTrip().input), error => {
+    assert.equal(error.message, 'Three distinct routes could not be found. Try a different origin or destination. Found 1 of 3.')
+    assert.deepEqual(error.fields, {})
+    return true
+  })
 })
 
 test('422 maps to the interval control without leaking numeric metadata or retrying', async t => {

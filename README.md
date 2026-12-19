@@ -451,12 +451,18 @@ Expected:
     followed all the way.
 12. Refresh the page while a trip is shown. The same trip and routes come back
     without a new request. A new tab still opens on the first screen.
+13. Open **Risk guide** and choose **Run rules check**. Expect "All 35 checks
+    pass", with each recommendation criterion deciding its own case.
+14. Choose **Copy link** and open the link in a new tab. The form fills in and
+    plans the trip once. The address then loses the trip parameters, so a
+    refresh restores the trip without planning again. Without a clipboard (plain
+    http), the link appears in a field to copy by hand.
 
 For keyboard navigation, select a route and open its checkpoint list. Each
 entry shows the arrival forecast, condition levels and risk drivers. Use
 the arrow keys on a route’s risk strip and press Enter to inspect a segment.
 Resizing the window preserves the map view. **Fit all routes** restores the full
-trip. The forecast can play at 1×, 2× or 4×. Missing readings appear as Unknown
+trip. The forecast plays at 1× (1.8 s per trip hour), 2×, 4× or 8×. Missing readings appear as Unknown
 and missing forecast cells are left off the heatmap.
 
 The map and its `HeatmapLayer` live in React refs. The client transposes the
@@ -479,6 +485,16 @@ All responses use one envelope: `{"success": bool, "data": object|null, "error":
 
 Returns `{"success": true, "data": {"status": "ok", "version": "1.2.0", "commit": "2852b6c"}, "error": null}`.
 The UI header shows the same values, e.g. `v1.2.0 · 2852b6c`, so every deploy is visible.
+
+### `GET /api/rules/check/`
+
+Runs the brief's rules on fixed cases through the same risk engine that ranks
+live routes, and returns the expected result next to the actual one. No outside
+service is called. Sections: `recommendation` (each of the four criteria
+deciding one case, plus a route with No Travel miles that is never recommended),
+`load` (both load rules at their strict limits) and `thresholds` (both sides of
+every band edge for wind, rain and snow). `all_passed` is true when every case
+matches. The planner's **Risk guide → Run rules check** shows this report.
 
 ### `GET /api/places/suggest/?q=<text>&limit=5`
 
@@ -660,15 +676,17 @@ with No Travel miles. Rank 1 is recommended only when it is eligible.
   Rain is `rain` + `showers`. Snow is `snowfall`. Open-Meteo reports each as a
   total for the preceding hour, which is already a per-hour rate.
 - **Three distinct routes:** every successful plan has exactly three routes.
-  OSRM's alternatives are used first. If fewer than three are usable, the
-  planner asks OSRM for the fastest route through up to six via points beside
-  the trip's midpoint (offset by 12%, 25% and 38% of the straight-line
-  distance, both sides), within 25 s. Routes are compared after resampling
+  The router's own alternatives are used first. If fewer than three are
+  usable, the planner asks for the fastest route through up to ten via points,
+  nearest first, within 25 s. Six are at the trip's midpoint, offset sideways by
+  12%, 25% and 38% of the straight-line distance on both sides. Four are at one
+  third and two thirds of the way, offset by 20% on both sides, to find
+  corridors that split early or late. Routes are compared after resampling
   every 0.25 mi, so vertex density and direction do not matter; a point counts
   as shared when the other route passes within 0.5 mi (both carriageways of a
-  divided highway are one corridor). Each pair must have at least 25% of each
+  divided highway are one corridor). Each pair must have at least 20% of each
   route's length unshared. Candidates are rejected when they take more than
-  140% of the fastest route's time, start or end more than 1 mi from it, loop
+  160% of the fastest route's time, start or end more than 1 mi from it, loop
   back over themselves, or need a via point that OSRM moved more than 15 mi.
   Triples are chosen by checking every combination, not greedily. Weather is
   fetched only after three routes are chosen. Otherwise the answer is 422
@@ -717,6 +735,7 @@ deploy, even without a bump.
 
 | Version | Release PR | Highlights |
 |---|---|---|
+| 1.6.0 | #52, #53, #55, #58, #59 | Rules check proves each brief rule; share-trip links; wider three-route search (15 of 18 test trips) |
 | 1.5.0 | #49, #50, #51 | Require three distinct routes (422 when fewer exist); keep trips after refresh; slower truck playback with speeds up to 8× |
 | 1.4.0 | #44-#47 | Route weather comparison, upcoming hazard alerts while following, and HTTPS app domain |
 | 1.3.2 | #42 | Location fields offer recent places and popular truck hubs before typing |
