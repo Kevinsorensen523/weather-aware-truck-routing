@@ -83,6 +83,18 @@ Django, which may use its upstream caches.
 Run `npm test` and `npm run build` in `frontend/` to check the client contract,
 forecast frames and production bundle.
 
+To run the browser suite locally, start in `frontend/` with the dependencies
+installed. The tests start a temporary Vite server on port 4197 and use
+mocked responses for map tiles, place suggestions and planning.
+
+```bash
+npx playwright install chromium
+npm run test:e2e
+```
+
+The frontend CI job runs this suite after the production build. Use the manual
+browser checks in Step 8 for live provider integration.
+
 Configuration comes from environment variables or `backend/.env` (see
 `backend/.env.example`). Only `DJANGO_SECRET_KEY` is required, and only while
 `DJANGO_DEBUG` is `false`. Boolean values must be `true`/`false` (also
