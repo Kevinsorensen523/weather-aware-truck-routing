@@ -200,3 +200,21 @@ class TestAdvisory:
     def test_all_unknown(self):
         text = self._advisory((100, {"Unknown": 10.0}))
         assert text.startswith("Weather data is unavailable for every route")
+
+
+class TestLogSafety:
+    def test_fingerprint_is_stable_and_normalized(self):
+        from routing.exceptions import fingerprint
+
+        assert fingerprint("Chicago,  IL") == fingerprint(" chicago, il")
+        assert fingerprint("Chicago, IL") != fingerprint("Denver, CO")
+        assert len(fingerprint("x")) == 12
+
+    def test_location_key_compares_coordinates_by_value(self):
+        from routing.serializers import location_key
+
+        assert location_key("40,-100") == location_key("40.00000, -100.0")
+        assert location_key("0,-0") == location_key("0.0,0.0")
+        assert location_key("40,-100") != location_key("40.0001,-100")
+        assert location_key("Chicago,  IL") == location_key("chicago, il")
+        assert location_key("40,-100") != location_key("Chicago, IL")

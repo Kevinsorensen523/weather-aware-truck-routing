@@ -10,7 +10,7 @@ from typing import Optional
 
 from django.conf import settings
 
-from routing.exceptions import LocationNotFound, UpstreamUnavailable
+from routing.exceptions import LocationNotFound, UpstreamUnavailable, fingerprint
 from routing.services.http import get_json, service_url
 
 GEOCODE_CACHE_TTL_SECONDS = 24 * 60 * 60
@@ -54,7 +54,11 @@ def geocode(query: str) -> Location:
         should_cache=lambda data: isinstance(data, list) and bool(data),
     )
     if not isinstance(results, list) or not results:
-        raise LocationNotFound(f"Could not find a location for '{query}'.", {"query": query})
+        raise LocationNotFound(
+            f"Could not find a location for '{query}'.",
+            {"query": query},
+            log_context={"query_sha256": fingerprint(query)},
+        )
     try:
         top = results[0]
         return Location(name=str(top.get("display_name", query)), lat=float(top["lat"]), lon=float(top["lon"]))

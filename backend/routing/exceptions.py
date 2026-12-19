@@ -5,6 +5,7 @@ Every error response has the shape ``{"success": false, "data": null,
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 from typing import Any, Optional
 
@@ -24,10 +25,24 @@ class ServiceError(Exception):
     status_code = status.HTTP_502_BAD_GATEWAY
     code = "upstream_error"
 
-    def __init__(self, message: str, details: Optional[dict[str, Any]] = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        details: Optional[dict[str, Any]] = None,
+        *,
+        log_context: Optional[dict[str, Any]] = None,
+    ) -> None:
         super().__init__(message)
         self.message = message
         self.details = details or {}
+        # Safe to log: never raw user input such as location text.
+        self.log_context = log_context or {}
+
+
+def fingerprint(text: str) -> str:
+    """Short, stable hash of user text so logs can correlate it without storing it."""
+    normalized = " ".join((text or "").split()).lower()
+    return hashlib.sha256(normalized.encode()).hexdigest()[:12]
 
 
 class UpstreamUnavailable(ServiceError):
@@ -65,7 +80,8 @@ def error_body(code: str, message: str, details: Optional[Any] = None) -> dict[s
 
 def api_exception_handler(exc: Exception, context: dict[str, Any]) -> Optional[Response]:
     if isinstance(exc, ServiceError):
-        logger.warning("Service error %s: %s %s", exc.code, exc.message, exc.details)
+        # Message and details may echo user input (e.g. a location), so log only safe context.
+        logger.warning("Service error %s %s", exc.code, exc.log_context)
         return Response(error_body(exc.code, exc.message, exc.details), status=exc.status_code)
 
     if isinstance(exc, Http404):

@@ -228,6 +228,26 @@ class TestValidation:
         assert res.status_code == 400
         assert "non_field_errors" in res.json()["error"]["details"]
 
+    @pytest.mark.parametrize(
+        "origin, destination",
+        [
+            ("40,-100", "40.0,-100"),
+            ("40.000001, -100", "40,-100.000000"),
+            (" 41.8781,-87.6298 ", "41.87810, -87.62980"),
+        ],
+    )
+    def test_equivalent_coordinates_are_the_same_place(self, client, origin, destination):
+        res = client.post(PLAN_URL, payload(origin=origin, destination=destination), format="json")
+        assert res.status_code == 400
+        assert "non_field_errors" in res.json()["error"]["details"]
+
+    def test_distinct_coordinates_are_accepted(self, client, mocked):
+        register_happy_path(mocked)
+        res = client.post(
+            PLAN_URL, payload(origin="41.8781,-87.6298", destination="41.8782,-87.6298"), format="json"
+        )
+        assert res.status_code != 400
+
     def test_get_not_allowed(self, client):
         res = client.get(PLAN_URL)
         assert res.status_code == 405
@@ -240,6 +260,30 @@ class TestUpstreamFailures:
         res = client.post(PLAN_URL, payload(origin="Nowhereville XYZ"), format="json")
         assert res.status_code == 422
         assert res.json()["error"]["code"] == "location_not_found"
+
+    def test_unknown_location_is_not_logged_as_text(self, client, mocked, caplog):
+        mocked.add(responses.GET, NOMINATIM_URL, json=[])
+        with caplog.at_level("DEBUG"):
+            res = client.post(PLAN_URL, payload(origin="Secret Farm Road 42"), format="json")
+        assert res.status_code == 422
+        # The response may echo the input back to its sender; logs must not keep it.
+        assert "Secret Farm Road 42" in res.json()["error"]["message"]
+        logged = caplog.text.lower()
+        assert "secret farm road" not in logged
+        assert "location_not_found" in logged
+        assert "query_sha256" in logged
+
+    def test_connection_error_log_omits_query_string(self, client, mocked, caplog):
+        mocked.add(
+            responses.GET,
+            NOMINATIM_URL,
+            body=requests.exceptions.ConnectionError("Max retries exceeded with url: /search?q=secret+farm+road"),
+        )
+        with caplog.at_level("DEBUG"):
+            res = client.post(PLAN_URL, payload(origin="Secret Farm Road"), format="json")
+        assert res.status_code == 502
+        assert "secret" not in caplog.text.lower()
+        assert "ConnectionError" in caplog.text
 
     def test_osrm_timeout(self, client, mocked):
         register_happy_path(mocked)

@@ -74,6 +74,12 @@
 - The 49-hour heatmap and all response fields are unchanged.
 - Tests: `tests/test_performance.py` covers order, bounded concurrency, real parallelism, batch failure, the single combined call, and the cap with and without a fitting interval. 220 passed, 98% coverage. Live LA → NY at 10 mi took about 6.2 s.
 
+### 2026-12-19 — C4: equivalent coordinates and log privacy (branch `fix/coordinate-equivalence-log-privacy`, stacked on #7)
+- Origin and destination are compared with `location_key()`. `"lat,lon"` inputs compare by value rounded to 5 decimals, so `"40,-100"` and `"40.0, -100.000"` are rejected as the same place. Names still compare case-insensitively with spaces collapsed. The error stays HTTP 400 `validation_error` with `non_field_errors`, and field errors are unchanged.
+- Service errors log only `code` plus a safe `log_context`, never the message or details. Unknown locations log a 12-character SHA-256 fingerprint (`query_sha256`). Upstream connection failures log the exception type only, because its text can include the query string.
+- API responses are unchanged; no fields were added or removed.
+- Tests: 8 new cases (coordinate equivalence, distinct nearby coordinates, no location text in logs, fingerprint stability). 228 passed, 98% coverage.
+
 ## Codex (GPT-6.3 Astra) Log
 
 ### 2026-12-19 — `feat/astra-ui-tests`
