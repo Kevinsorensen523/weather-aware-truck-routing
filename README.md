@@ -720,7 +720,7 @@ Internet ──► Caddy :8000 ─┬─ /api/*  ──► gunicorn 127.0.0.1:81
 | File in `deploy/` | Installed as | Purpose |
 |---|---|---|
 | `weather-routing.service` | `/etc/systemd/system/weather-routing.service` | gunicorn with 2 workers and a 120 s timeout |
-| `Caddyfile` | appended to `/etc/caddy/Caddyfile` | serves the UI and proxies `/api/` (120 s read timeout) |
+| `Caddyfile` | appended to `/etc/caddy/Caddyfile` | serves the UI and proxies `/api/` (120 s read timeout). `index.html` is sent with `Cache-Control: no-cache`, so a release shows up without a hard refresh; hashed `/assets/*` files are cached for a year. Deploys do not change it: after editing, update the server copy and run `sudo systemctl reload caddy` |
 | `env.example` | `/etc/weather-routing/env` (`root:ubuntu`, mode 640) | `DJANGO_DEBUG=false`, a secret key generated on the server, `NUM_PROXIES=1` |
 | `remote-deploy.sh` | `/usr/local/bin/weather-routing-deploy` | checks out a commit from `production`, builds, and rolls back on failure |
 | `build.sh` | run from the repo checkout | pip install, `npm ci && npm run build`, atomic static swap, restart, health check |
