@@ -41,6 +41,15 @@
 - Tests: replaced two obsolete ranking tests. Added cases for average risk vs Moderate miles, the duration tie-break, all-unknown routes, strict load cutoffs (unit and end-to-end), and every advisory sentence. 185 passed, 98% coverage.
 - Ownership: Codex owns `frontend/`, browser checks and the user-testing PDF. This agent's PDF guide was kept out of the repository.
 
+### Integration check with Astra's frontend (read-only, 2026-12-19)
+- I read `feat/astra-ui-tests` without changing it (uncommitted `frontend/` in Astra's worktree). `node --test`: 5/5 pass.
+- A live request through the Vite proxy (:5173 → :8000) works. The UI reads `label`, `average_risk` (including null), `advisory`, `is_recommended`, `is_travelable`, `segment_miles`, `checkpoints[].risk.overall` (including null) and the 49-hour heatmap correctly, and it shows `error.message` / `error.details` from the envelope.
+- Suggestions sent to Astra (optional):
+  - Badge routes that cannot be recommended because of missing weather (`is_travelable` true, `average_risk` null).
+  - Name the field in validation messages.
+  - Skip the "Only N routes were available" suffix when it repeats the advisory.
+  - Align the README risk-color palette with the UI.
+
 ### Next
 - All documentation lives in the root `README.md` (per request); `backend/README.md` was merged into it.
 - Fixed: unknown URLs now return the JSON 404 envelope even with DEBUG on (catch-all route). Tests: 154.
