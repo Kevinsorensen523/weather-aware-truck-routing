@@ -128,6 +128,10 @@ function sampleRoads(trip) {
     ({ road, from_mile: from, to_mile: to, miles: Math.round((to - from) * 10) / 10, names }))
 }
 
+// Hours before the sample weather at a point is unrelated to its checkpoint; Severe at most.
+const SAMPLE_DRIFT_HOURS = 6
+const SAMPLE_MAX_LEVEL = 3
+
 export function sampleTrip() {
   const departure = new Date()
   departure.setMinutes(0, 0, 0)
@@ -182,8 +186,12 @@ export function sampleTrip() {
       checkpoints,
       heatmap: {
         points: checkpoints, hours: offsets.map(at), hour_offsets: offsets,
-        risk: checkpoints.map(({ risk }, i) => offsets.map(h => h === 0 ? risk.overall.level :
-          Math.max(0, Math.round(1 + 1.8 * Math.sin(i / 2 - h / 5) + Math.cos(id + h / 3))))),
+        // Each point matches its checkpoint when the truck passes and drifts further from it with time.
+        risk: checkpoints.map(({ risk, elapsed_hours: passes }, i) => offsets.map(h => {
+          const drift = Math.min(1, Math.abs(h - Math.round(passes)) / SAMPLE_DRIFT_HOURS)
+          const level = risk.overall.level + Math.round(drift * (1.8 * Math.sin(i / 2 - h / 5) + Math.cos(id + h / 3)))
+          return Math.min(SAMPLE_MAX_LEVEL, Math.max(0, level))
+        })),
       },
     }
   })
