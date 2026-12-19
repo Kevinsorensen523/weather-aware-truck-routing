@@ -30,6 +30,31 @@ export function forecastFrames(routes) {
   return frames.map(frame => frame.sort((a, b) => a.level - b.level))
 }
 
+const fieldNames = {
+  origin: ['origin', 'Origin'],
+  destination: ['destination', 'Destination'],
+  departure_datetime: ['departure', 'Departure'],
+  load_weight_lb: ['load', 'Load weight'],
+  sampling_interval_miles: ['interval', 'Sampling interval'],
+}
+
+export class PlanValidationError extends Error {
+  constructor(error) {
+    const fields = {}
+    const general = []
+    for (const [name, values] of Object.entries(error.details ?? {})) {
+      const field = Object.hasOwn(fieldNames, name) && fieldNames[name]
+      const text = Array.isArray(values) ? values.join(' ') : String(values)
+      if (field) fields[field[0]] = field[1] + ': ' + text
+      else if (name === 'non_field_errors') general.push(text)
+    }
+    const summary = [...general, ...Object.values(fields)].join(' ')
+    super(summary || error.message)
+    this.fields = fields
+    this.general = summary ? general.join(' ') : error.message
+  }
+}
+
 export async function planTrip(input, signal) {
   const response = await fetch('/api/routes/plan/', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
@@ -42,8 +67,8 @@ export async function planTrip(input, signal) {
   const body = await response.json().catch(() => null)
   if (!response.ok || !body?.success || !Array.isArray(body.data?.routes)) {
     const error = body?.error
-    if (error?.code === 'validation_error') {
-      throw new Error(Object.values(error.details).flat().join(' ') || error.message)
+    if (error?.code === 'validation_error' || error?.code === 'too_many_checkpoints') {
+      throw new PlanValidationError(error)
     }
     throw new Error(error?.message || 'The route service is unavailable. Please try again.')
   }
