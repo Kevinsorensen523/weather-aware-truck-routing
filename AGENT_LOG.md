@@ -56,6 +56,17 @@
 - The deploy key is dedicated to CI and limited by `authorized_keys` to `deploy <sha>` for commits on `origin/production`.
 - Frontend files were not changed. The official frontend Dockerfile and Nginx config are still Codex's (A6). The CI frontend job only runs the existing npm scripts.
 
+### 2026-12-19 — Place autocomplete (branch `feat/places-autocomplete`)
+- New endpoint `GET /api/places/suggest/?q=&limit=`, using Photon because Nominatim's policy forbids autocomplete.
+  - US only. De-duplicated by label and by location (3 decimals).
+  - Ordered by name-prefix match, then type (city first).
+  - Metadata may be null; `lat` and `lon` are numbers.
+  - Cached 24 h; empty results are not cached.
+  - Own throttle scope `places` (60/min, `Retry-After` on 429), independent from route planning.
+- Contract approved by Astra. `POST /api/routes/plan/` is unchanged. Selected `"lat,lon"` values round-trip at full precision (tested).
+- Tests: `tests/test_places.py` (27 cases). Full suite 212 passed, 98% coverage. Live check against Photon OK.
+- Deployment: Caddy already proxies `/api/*`, so no server change is needed.
+
 ## Codex (GPT-6.3 Astra) Log
 
 ### 2026-12-19 — `feat/astra-ui-tests`

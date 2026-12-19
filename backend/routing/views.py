@@ -1,11 +1,16 @@
 """Thin HTTP controllers: validate input, delegate to services, wrap the result."""
 from __future__ import annotations
 
+from dataclasses import asdict
+
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from routing.serializers import RoutePlanRequestSerializer
+from rest_framework.throttling import ScopedRateThrottle
+
+from routing.serializers import PlaceSuggestQuerySerializer, RoutePlanRequestSerializer
+from routing.services import places
 from routing.services.planner import PlanRequest, plan_routes
 
 
@@ -25,3 +30,17 @@ class RoutePlanView(APIView):
         serializer = RoutePlanRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         return success(plan_routes(PlanRequest(**serializer.validated_data)))
+
+
+class PlaceSuggestView(APIView):
+    """Type-ahead suggestions; throttled separately from route planning."""
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "places"
+
+    def get(self, request: Request) -> Response:
+        serializer = PlaceSuggestQuerySerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        query = serializer.validated_data["q"]
+        suggestions = places.suggest(query, serializer.validated_data["limit"])
+        return success({"query": query, "suggestions": [asdict(s) for s in suggestions]})

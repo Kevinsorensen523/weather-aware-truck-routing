@@ -16,6 +16,19 @@ DEPARTURE_PAST_TOLERANCE = timedelta(hours=1)
 DEPARTURE_MAX_AHEAD = timedelta(days=7)
 
 
+MIN_SUGGEST_QUERY_LENGTH = 3
+MAX_SUGGEST_QUERY_LENGTH = 100
+MAX_SUGGEST_LIMIT = 8
+DEFAULT_SUGGEST_LIMIT = 5
+
+
+class PlaceSuggestQuerySerializer(serializers.Serializer):
+    q = serializers.CharField(
+        min_length=MIN_SUGGEST_QUERY_LENGTH, max_length=MAX_SUGGEST_QUERY_LENGTH, trim_whitespace=True
+    )
+    limit = serializers.IntegerField(min_value=1, max_value=MAX_SUGGEST_LIMIT, default=DEFAULT_SUGGEST_LIMIT)
+
+
 class RoutePlanRequestSerializer(serializers.Serializer):
     origin = serializers.CharField(max_length=MAX_LOCATION_LENGTH, trim_whitespace=True)
     destination = serializers.CharField(max_length=MAX_LOCATION_LENGTH, trim_whitespace=True)
