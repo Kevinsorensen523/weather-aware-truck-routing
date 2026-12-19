@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { CloudSun, Pause, Play } from 'lucide-react'
 import { dateTime, forecastFrames } from './planning.js'
 
-export default function Forecast({ routes, heatmap }) {
+export default function Forecast({ routes, heatmap, onHour }) {
   const [hour, setHour] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(1)
@@ -13,6 +13,8 @@ export default function Forecast({ routes, heatmap }) {
   useLayoutEffect(() => {
     heatmap.current.setPoints(visible ? frames[hour] : [])
   }, [heatmap, frames, hour, visible])
+
+  useEffect(() => { onHour?.(hour) }, [hour, onHour])
 
   useEffect(() => {
     if (!playing) return
