@@ -91,6 +91,7 @@ h2 span { font-size: 12px; background: var(--border); padding: 2px 7px; border-r
 .route-key { display: grid; place-items: center; width: 25px; height: 25px; color: #0b1421; font-weight: 800; border-radius: 7px; background: var(--route); font-size: 13px }
 .badge { font-size: 11px; letter-spacing: .1px; color: var(--green); display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 7px; background: color-mix(in srgb,var(--green) 12%,transparent) }
 .selected .badge { margin-left: auto }
+.badge.missing { background: var(--border); color: var(--text) }
 .badge svg { width: 13px; height: 13px; stroke-width: 3 }
 .danger, [role=alert] { color: var(--red); background: color-mix(in srgb,var(--red) 10%, transparent) }
 .journey { margin-top: 9px; gap: 9px; font-size: 13px; color: var(--muted); white-space: nowrap }

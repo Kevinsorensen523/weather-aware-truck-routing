@@ -33,6 +33,8 @@ function RouteCard({ route, selected, select, advisory, onPoint, openList }) {
         <span className="route-key">{route.label.slice(-1)}</span>
         <b>{route.label}</b>
         {route.is_recommended && <span className="badge"><Check />Recommended</span>}
+        {route.is_travelable && route.average_risk === null &&
+          <span className="badge missing">No weather data</span>}
         {!route.is_travelable && <span className="badge danger">No Travel</span>}
         <ChevronRight size={16} />
       </span>
