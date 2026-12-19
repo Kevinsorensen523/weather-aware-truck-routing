@@ -272,3 +272,11 @@ class TestPlanResponse:
         assert data["recommended_route_id"] is None
         assert data["departure_advice"].startswith("Leaving 12 h later is safer")
         assert [o["offset_hours"] for o in data["departure_options"] if o["is_best"]] == [12]
+
+
+@pytest.mark.parametrize("trip_hours, expected", [
+    (0, 48), (11, 48), (48, 48), (48.2, 54), (69.3, 72), (119, 120), (300, 120),
+])
+def test_heatmap_hours_cover_the_trip_within_bounds(trip_hours, expected):
+    from routing.services.planner import heatmap_hours
+    assert heatmap_hours(trip_hours) == expected

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { CloudSun, Pause, Play } from 'lucide-react'
-import { dateTime, forecastFrames } from './planning.js'
+import { dateTime, forecastFrames, forecastSpan, forecastTicks } from './planning.js'
 
 export default function Forecast({ routes, heatmap, onHour }) {
   const [hour, setHour] = useState(0)
@@ -8,6 +8,7 @@ export default function Forecast({ routes, heatmap, onHour }) {
   const [speed, setSpeed] = useState(1)
   const [visible, setVisible] = useState(true)
   const frames = useMemo(() => forecastFrames(routes), [routes])
+  const span = useMemo(() => forecastSpan(routes), [routes])
   const time = dateTime.format(new Date(routes[0].heatmap.hours[hour]))
 
   useLayoutEffect(() => {
@@ -18,9 +19,9 @@ export default function Forecast({ routes, heatmap, onHour }) {
 
   useEffect(() => {
     if (!playing) return
-    const timer = setInterval(() => setHour(value => (value + 1) % 49), 900 / speed)
+    const timer = setInterval(() => setHour(value => (value + 1) % (span + 1)), 900 / speed)
     return () => clearInterval(timer)
-  }, [playing, speed])
+  }, [playing, speed, span])
 
   return <section className="forecast glass" aria-label="Weather forecast">
     <div className="forecast-head">
@@ -36,11 +37,11 @@ export default function Forecast({ routes, heatmap, onHour }) {
         {playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
       </button>
       <div>
-        <input type="range" min="0" max="48" id="forecast" aria-label="Forecast hour"
+        <input type="range" min="0" max={span} id="forecast" aria-label="Forecast hour"
           aria-valuetext={'+' + hour + ' hours, ' + time}
-          value={hour} style={{ '--progress': hour / 48 * 100 + '%' }}
+          value={hour} style={{ '--progress': hour / span * 100 + '%' }}
           onChange={e => { setHour(+e.target.value); setPlaying(false); setVisible(true) }} />
-        <div className="ticks">{[0, 6, 12, 18, 24, 30, 36, 42, 48].map(h => <span key={h}>{h}h</span>)}</div>
+        <div className="ticks">{forecastTicks(span).map(h => <span key={h} style={{ left: h / span * 100 + '%' }}>{h}h</span>)}</div>
       </div>
       <button className="speed" onClick={() => setSpeed(speed === 4 ? 1 : speed * 2)}
         aria-label={'Playback speed ' + speed + 'x. Change speed'}>{speed}×</button>

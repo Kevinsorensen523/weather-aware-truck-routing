@@ -15,7 +15,9 @@ from tests.conftest import (
     NOMINATIM_URL,
     OPEN_METEO_URL,
     OSRM_URL_PREFIX,
+    ROUTE_EAST,
     future_departure,
+    osrm_payload,
     register_happy_path,
     windy_west,
 )
@@ -182,6 +184,17 @@ class TestPlanHappyPath:
         assert len(heatmap["hours"]) == 49
         assert len(heatmap["risk"]) == len(heatmap["points"])
         assert all(len(row) == 49 for row in heatmap["risk"])
+
+    def test_heatmap_reaches_the_arrival_of_a_long_trip(self, client, mocked):
+        # About 300 mi at a 5 mph average: roughly 60 h of driving plus HOS rests.
+        slow = [{"coords": ROUTE_EAST, "distance": 480_000, "duration": 216_000, "summary": "I 55"}]
+        register_happy_path(mocked, osrm=osrm_payload(slow))
+        data = client.post(PLAN_URL, payload(), format="json").json()["data"]
+        route = data["routes"][0]
+        span = route["heatmap"]["hour_offsets"][-1]
+        assert span > 48 and span % 6 == 0
+        assert span >= route["duration_hours"]
+        assert all(len(row) == span + 1 for row in route["heatmap"]["risk"])
 
     def test_lat_lon_input_skips_geocoding(self, client, mocked):
         register_happy_path(mocked)

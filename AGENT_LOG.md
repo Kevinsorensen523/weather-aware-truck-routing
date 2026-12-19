@@ -174,6 +174,11 @@
 - Real result for 2026-03-12 15:00 UTC, Cheyenne → Rock Springs, 20,000 lb: Severe at miles 75–100 and 225 (49 mph sustained, 78 mph gusts). With 35,000 lb all 125 Severe miles become No Travel. Leaving +3 h hits 50 No Travel miles; the advice is +12 h.
 - Tests: backend 291 passed, coverage 96%.
 
+### 2026-12-19 — Follow-truck driver view and longer forecast timeline (branch `feat/follow-truck`)
+- Kevin wanted something closer to a navigation app for the driver, but not real GPS navigation. **Follow truck** (map control) zooms in and keeps the truck centred while the slider or playback moves it. A **Driver view** panel shows the current road and mile, the next road, the next checkpoint (risk, wind, ETA), the next rest stop, and the miles left with the arrival time. All of it comes from data the plan already has (`roads`, `checkpoints`, `rest_stops`), through the pure `driverView()` helper. Dragging the map, fitting all routes or highlighting a road ends follow mode.
+- The forecast timeline was fixed at 48 h, so on long trips (Chicago → Seattle takes 69 h) the truck could not be moved to the arrival. The heatmap window is now `heatmap_hours()`: at least 48 h, enough for the slowest arrival rounded up to 6 h, at most 120 h. Slider ticks are placed by hour. Risk, ranking and checkpoint weather already covered the whole trip; only the map timeline changed. Short trips send the same requests as before (the storm replay still matches its fixture).
+- Version 1.3.0. Tests: backend 299 passed; frontend 30 unit and 23 E2E tests passed; build OK.
+
 ## Codex (GPT-6.3 Astra) Log
 
 ### 2026-12-19 — A1 browser guide cleanup

@@ -71,3 +71,35 @@ test('truck direction follows the whole trip, not each zigzag', () => {
   const west = [[40, -98], [40.1, -97.9], [40, -100]]
   assert.equal(positionAlong(west, 0.1).westbound, true)
 })
+
+test('the forecast timeline grows with long trips, within 48-120 h', async () => {
+  const { forecastSpan, forecastTicks } = await import('../src/planning.js')
+  const span = n => ({ heatmap: { hour_offsets: Array.from({ length: n + 1 }, (_, i) => i) } })
+  assert.equal(forecastSpan([span(48)]), 48)
+  assert.equal(forecastSpan([span(48), span(72)]), 72)
+  assert.deepEqual(forecastTicks(48), [0, 6, 12, 18, 24, 30, 36, 42, 48])
+  assert.deepEqual(forecastTicks(72), [0, 12, 24, 36, 48, 60, 72])
+  assert.deepEqual(forecastTicks(120), [0, 24, 48, 72, 96, 120])
+})
+
+test('driver view names the road ahead, the next checkpoint and the next stop', async () => {
+  const { driverView } = await import('../src/planning.js')
+  const t = h => new Date(Date.UTC(2026, 0, 1, h)).toISOString()
+  const route = {
+    checkpoints: [
+      { mile: 0, eta: t(0) }, { mile: 100, eta: t(2) }, { mile: 200, eta: t(4) },
+    ],
+    roads: [{ road: 'I-70', from_mile: 0, to_mile: 120 }, { road: 'US-40', from_mile: 120, to_mile: 200 }],
+    rest_stops: [{ kind: 'break', mile: 150, starts: t(3), ends: t(3) }],
+    arrival_eta: t(4),
+  }
+  const view = driverView(route, 3600)
+  assert.equal(Math.round(view.mile), 50)
+  assert.equal(view.road, 'I-70')
+  assert.deepEqual(view.nextRoad, { road: 'US-40', inMiles: 70 })
+  assert.equal(view.checkpoint.point.mile, 100)
+  assert.equal(Math.round(view.nextStop.inMiles), 100)
+  assert.equal(view.remainingMiles, 150)
+  assert.equal(view.arrival, t(4))
+  assert.equal(driverView(route, 5 * 3600).arrived, true)
+})

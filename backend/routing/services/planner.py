@@ -4,6 +4,8 @@ This is the only module that combines services; views call ``plan_routes``.
 """
 from __future__ import annotations
 
+import math
+
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
@@ -37,7 +39,15 @@ from routing.services.risk_engine import (
     rank_routes,
 )
 
-HEATMAP_HOURS = 48
+HEATMAP_HOURS = 48  # minimum forecast window shown on the map
+HEATMAP_MAX_HOURS = 120
+HEATMAP_STEP_HOURS = 6
+
+
+def heatmap_hours(trip_hours: float) -> int:
+    """Forecast hours for the map: at least 48, enough to reach the longest arrival, at most 120."""
+    needed = math.ceil(max(trip_hours, 0) / HEATMAP_STEP_HOURS) * HEATMAP_STEP_HOURS
+    return min(HEATMAP_MAX_HOURS, max(HEATMAP_HOURS, needed))
 HEATMAP_MAX_POINTS = 30
 COORD_DECIMALS = 5
 SECONDS_PER_HOUR = 3600
@@ -120,15 +130,16 @@ def _build_heatmap(
     series: Sequence[weather.HourlySeries],
     start: datetime,
     load_lb: float,
+    span_hours: int = HEATMAP_HOURS,
 ) -> dict[str, Any]:
-    hours = [start + timedelta(hours=h) for h in range(HEATMAP_HOURS + 1)]
+    hours = [start + timedelta(hours=h) for h in range(span_hours + 1)]
     indices = downsample(list(range(len(timed))), HEATMAP_MAX_POINTS)
     risk_rows = []
     for idx in indices:
         row = [_classify_sample(series[idx].at(hour), load_lb).overall for hour in hours]
         risk_rows.append([None if lvl is None else int(lvl) for lvl in row])
     return {
-        "hour_offsets": list(range(HEATMAP_HOURS + 1)),
+        "hour_offsets": list(range(span_hours + 1)),
         "hours": [iso(h) for h in hours],
         "points": [
             {"lat": round(timed[i].lat, COORD_DECIMALS), "lon": round(timed[i].lon, COORD_DECIMALS),
@@ -232,6 +243,7 @@ def _analyze_route(
     series: Sequence[weather.HourlySeries],
     window_start: datetime,
     request: PlanRequest,
+    span_hours: int = HEATMAP_HOURS,
 ) -> RouteAnalysis:
     results = _classify_route(sampled.checkpoints, series, request.load_weight_lb)
     return RouteAnalysis(
@@ -239,7 +251,7 @@ def _analyze_route(
         series=tuple(series),
         checkpoints=results,
         segment_miles=_segment_miles(results),
-        heatmap=_build_heatmap(sampled.checkpoints, series, window_start, request.load_weight_lb),
+        heatmap=_build_heatmap(sampled.checkpoints, series, window_start, request.load_weight_lb, span_hours),
     )
 
 
@@ -250,8 +262,10 @@ def _analyze_routes(sampled_routes: Sequence[SampledRoute], request: PlanRequest
     """
     window_start = weather.floor_hour(request.departure_datetime)
     last_eta = max(s.checkpoints[-1].eta for s in sampled_routes)
+    # Every route shares one map timeline, long enough for the slowest arrival.
+    span_hours = heatmap_hours((last_eta - window_start).total_seconds() / 3600)
     window_end = max(
-        window_start + timedelta(hours=HEATMAP_HOURS),
+        window_start + timedelta(hours=span_hours),
         last_eta + timedelta(hours=departures.MAX_OFFSET_HOURS + 1),
     )
     points = [(c.lat, c.lon) for s in sampled_routes for c in s.checkpoints]
@@ -263,7 +277,7 @@ def _analyze_routes(sampled_routes: Sequence[SampledRoute], request: PlanRequest
         count = len(sampled.checkpoints)
         series = all_series[offset : offset + count]
         offset += count
-        analyses[sampled.option.route_id] = _analyze_route(sampled, series, window_start, request)
+        analyses[sampled.option.route_id] = _analyze_route(sampled, series, window_start, request, span_hours)
     return analyses
 
 

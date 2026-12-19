@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Focus, Minus, Plus, X } from 'lucide-react'
+import { Focus, Minus, Navigation, Plus, X } from 'lucide-react'
 import L from 'leaflet'
 import { HeatmapLayer } from './HeatmapLayer.js'
 import { colors, levels, positionAlong, roadAt, routeColors, secondsAtHour, sliceAlong, tripKnots, truckAt, unknown } from './planning.js'
 import { Weather } from './Checkpoints.jsx'
 import Forecast from './Forecast.jsx'
+import DriverPanel from './DriverPanel.jsx'
 
 function fit(map, routes) {
   if (!routes.length) return map.setView([39, -97], 4)
@@ -65,6 +66,8 @@ function truckMarker() {
 }
 
 const TWEEN_MS = 650
+// Close enough to read the road, far enough to see the next checkpoint.
+const FOLLOW_ZOOM = 9
 
 function truckLabel(route, hour, state) {
   if (state.arrived) return route.label + ' · arrived'
@@ -116,6 +119,10 @@ export default function TripMap({ routes, selected, select, names, focus, close,
   const truck = useRef(null)
   const shown = useRef({ routeId: null, seconds: 0 })
   const passed = useRef(null)
+  // Follow mode keeps the map centred on the truck, like a navigation view.
+  const [follow, setFollow] = useState(false)
+  const following = useRef(false)
+  following.current = follow
 
   useLayoutEffect(() => {
     const instance = L.map(container.current, {
@@ -135,6 +142,8 @@ export default function TripMap({ routes, selected, select, names, focus, close,
     passed.current = L.polyline([], { color: '#5b6b80', weight: 7, opacity: 0.9, interactive: false,
       className: 'passed-route' })
     // Preserve the driver's current zoom and center across viewport changes.
+    // Dragging the map hands control back to the user.
+    instance.on('dragstart', () => setFollow(false))
     const observer = new ResizeObserver(() => instance.invalidateSize({ animate: false }))
     observer.observe(container.current)
     setReady(true)
@@ -145,6 +154,7 @@ export default function TripMap({ routes, selected, select, names, focus, close,
     const instance = map.current
     const layers = L.layerGroup().addTo(instance)
     if (!routes.length) heatmap.current.setPoints([])
+    setFollow(false)
     fit(instance, routes)
     paths.current = routes.map((route, i) => drawRoute(layers, route, select, onPoint, i === 0 ? names : null))
     return () => { layers.remove() }
@@ -177,6 +187,7 @@ export default function TripMap({ routes, selected, select, names, focus, close,
     if (!route) return
     const total = route.checkpoints.at(-1).mile || 1
     const line = sliceAlong(route.geometry, highlight.from_mile / total, highlight.to_mile / total)
+    setFollow(false)
     const layer = L.polyline(line, { color: '#ffe066', weight: 10, opacity: 0.85, interactive: false })
       .bindTooltip(highlight.road, { permanent: true, direction: 'center', className: 'road-label' })
       .addTo(map.current)
@@ -201,6 +212,7 @@ export default function TripMap({ routes, selected, select, names, focus, close,
       passed.current.setLatLngs(state.fraction > 0 ? sliceAlong(route.geometry, 0, state.fraction) : [])
         .addTo(map.current)
       marker.getElement()?.classList.toggle('westbound', spot.westbound)
+      if (following.current) map.current.panTo([spot.lat, spot.lon], { animate: false })
       shown.current = { routeId: route.route_id, seconds }
       return state
     }
@@ -226,6 +238,15 @@ export default function TripMap({ routes, selected, select, names, focus, close,
     return () => cancelAnimationFrame(frame)
   }, [routes, selected, hour])
 
+  // Entering follow mode zooms in on the truck once; later moves only pan.
+  useEffect(() => {
+    if (!follow || !truck.current) return
+    const instance = map.current
+    instance.setView(truck.current.getLatLng(), Math.max(instance.getZoom(), FOLLOW_ZOOM), { animate: false })
+  }, [follow])
+
+  const route = routes.find(r => r.route_id === selected) ?? routes[0]
+
   return <section className="map-wrap" aria-label="Trip map">
     <div ref={container} className="map" aria-label="Routes and weather checkpoints" />
     <div className="legend glass">
@@ -242,10 +263,13 @@ export default function TripMap({ routes, selected, select, names, focus, close,
     <div className="controls glass">
       <button aria-label="Zoom in" onClick={() => map.current.zoomIn()}><Plus /></button>
       <button aria-label="Zoom out" onClick={() => map.current.zoomOut()}><Minus /></button>
-      <button aria-label="Fit all routes" onClick={() => { close(); fit(map.current, routes) }}><Focus /></button>
+      <button aria-label="Fit all routes" onClick={() => { close(); setFollow(false); fit(map.current, routes) }}><Focus /></button>
+      {routes.length > 0 && <button aria-label="Follow truck" aria-pressed={follow} className={follow ? 'on' : ''}
+        onClick={() => { close(); setFollow(!follow) }}><Navigation /></button>}
     </div>
     {tileError && <small className="tile-error">Some map tiles are unavailable</small>}
     {ready && routes.length > 0 && <Forecast key={planId} routes={routes} heatmap={heatmap} onHour={setHour} />}
+    {follow && route && <DriverPanel route={route} hour={hour} onClose={() => setFollow(false)} />}
     {focus && <MapPopup map={map} focus={focus} close={close} />}
   </section>
 }
