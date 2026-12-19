@@ -192,6 +192,10 @@
 - Kevin wanted suggestions as soon as a location field is clicked. With fewer than three letters, the fields now list recent places (the last 5 chosen, validated and kept in `localStorage`) and 12 popular truck hubs. The hubs include the cities of this week's storm demo trips: Sacramento → Reno over Donner Pass, and Cheyenne → Rock Springs. One or two letters filter the list. These picks need no API call, so they do not use the suggestion quota. Three or more letters search as before.
 - Version 1.3.2. Tests: frontend 33 unit and 24 E2E tests passed; build OK.
 
+### 2026-12-19 — HTTPS on skyhaul.kevinsorensen523.my.id (branch `chore/https-domain`)
+- Kevin added the A record `skyhaul` → 43.153.70.242 (DNS only, not proxied) and opened TCP 80 and 443 in the Lighthouse firewall. On the server, the setup was: back up the Caddyfile and env (`*.bak-20261219-domain`), add the domain block (same handlers as `:8000`), `caddy validate`, add the domain to `DJANGO_ALLOWED_HOSTS`, restart the app, reload Caddy. The `:80` and `:8000` blocks were not changed.
+- Checked from outside: `https://…/api/health/` → 1.3.2; HTTP gives a 308 redirect to HTTPS; the certificate is from Let's Encrypt (valid until 2027-03-19, renewed by Caddy). `http://43.153.70.242:8000` still works, and the IP's `:80` site still answers 200.
+
 ## Codex (GPT-6.3 Astra) Log
 
 ### 2026-12-19 — A1 browser guide cleanup
