@@ -55,6 +55,8 @@ class RoutePlanRequestSerializer(serializers.Serializer):
     )
     # Add FMCSA Hours-of-Service stops (30-min break, 10-h rest) to the ETAs.
     rest_breaks = serializers.BooleanField(default=True)
+    # Hazardous materials: with truck routing on, avoids roads closed to hazmat loads.
+    hazmat = serializers.BooleanField(default=False)
 
     def validate_departure_datetime(self, value: datetime) -> datetime:
         aware = value if dj_timezone.is_aware(value) else value.replace(tzinfo=timezone.utc)

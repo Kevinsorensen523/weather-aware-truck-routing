@@ -124,6 +124,9 @@ ROUTING_SERVICES = {
     "GEOCODING_COUNTRY_CODES": os.environ.get("GEOCODING_COUNTRY_CODES", "us"),
     "PLACES_BASE_URL": os.environ.get("PLACES_BASE_URL", "https://photon.komoot.io"),
     "OSRM_BASE_URL": os.environ.get("OSRM_BASE_URL", "https://router.project-osrm.org"),
+    # With a key, routes use the openrouteservice truck profile (height, weight, hazmat).
+    "ORS_API_KEY": os.environ.get("ORS_API_KEY", "").strip(),
+    "ORS_BASE_URL": os.environ.get("ORS_BASE_URL", "https://api.openrouteservice.org"),
     "OPEN_METEO_BASE_URL": os.environ.get("OPEN_METEO_BASE_URL", "https://api.open-meteo.com"),
     "HTTP_TIMEOUT_SECONDS": _env_float("HTTP_TIMEOUT_SECONDS", 10.0),
     # Upper bound on concurrent Open-Meteo requests per plan (be polite to the public API).

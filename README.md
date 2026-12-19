@@ -689,9 +689,17 @@ with No Travel miles. Rank 1 is recommended only when it is eligible.
   other road exists. Single-corridor trips such as Cheyenne to Rock Springs and
   Sacramento to Reno over Donner Pass fail this way; the storm replay test
   feeds its recorded I-80 route straight to the planner.
-- **Truck restrictions:** the public OSRM server uses a car profile, so truck
-  limits (height, weight, hazmat) are not modeled; only the speed cap above
-  adjusts for trucks.
+- **Truck restrictions:** set `ORS_API_KEY` (a free openrouteservice key) to
+  route on its truck profile, `driving-hgv`. The truck is a tractor with a
+  53 ft trailer: 13 ft 6 in high, 8 ft 6 in wide, 72 ft long. Its gross weight is
+  the load plus 35,000 lb tare, so heavier loads avoid more weight-limited
+  roads. `hazmat: true` in the plan request avoids roads closed to hazardous
+  materials. openrouteservice returns alternatives only below 100 km, so the
+  other two routes come from the via-point search. Each plan uses up to 7 truck
+  routing requests, and responses are cached for 15 min.
+  `timing_model.routing_profile` says which network was used. Without a key,
+  the public OSRM car profile is used and only the speed cap adjusts for
+  trucks.
 - **Public upstream services:** geocoding (Nominatim), autocomplete (Photon),
   routing (OSRM demo server) and weather (Open-Meteo) are free public servers
   with no service guarantee. When one is down or slow the API answers with
