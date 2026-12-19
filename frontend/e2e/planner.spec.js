@@ -222,6 +222,7 @@ test('an upstream outage keeps the trip and recovers with Try again', async ({ p
   await expect(panel).toContainText('took too long')
   await expect(panel).toContainText('trip is kept')
   await expect(button(page, 'View sample trip')).toBeVisible()
+  await expect(panel).toBeFocused()
   await button(page, 'Try again').click()
   await expect(page.getByText('Recommended', { exact: true })).toBeVisible()
   expect(sent).toHaveLength(2)

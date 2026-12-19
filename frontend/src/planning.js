@@ -60,7 +60,7 @@ const serviceMessages = {
   upstream_timeout: 'A public routing, geocoding or weather service took too long to answer.',
   throttled: 'Too many plans were requested in a short time.',
   network: 'Cannot reach the route service. Check your connection.',
-  timeout: 'Planning took longer than 90 seconds.',
+  timeout: 'Planning took longer than 90 seconds. A wider sampling interval (25 or 50 mi) checks fewer points and is faster.',
   server: 'The route service is temporarily unavailable.',
 }
 
@@ -68,7 +68,8 @@ const serviceMessages = {
 // the same inputs instead of reopening the form.
 export class PlanServiceError extends Error {
   constructor(kind, retryAfter = null) {
-    const wait = retryAfter ? `Try again in about ${retryAfter} s.` : 'Your trip is kept, so you can try again.'
+    const wait = retryAfter ? `Try again in about ${retryAfter} s.`
+      : kind === 'timeout' ? 'Your trip is kept; edit it or try again.' : 'Your trip is kept, so you can try again.'
     super((serviceMessages[kind] ?? serviceMessages.server) + ' ' + wait)
     this.kind = kind
     this.retryAfter = retryAfter
@@ -76,7 +77,7 @@ export class PlanServiceError extends Error {
 }
 
 export function serviceErrorFor(status, code, retryAfterHeader) {
-  if (code in serviceMessages) {
+  if (Object.hasOwn(serviceMessages, code ?? '')) {
     const seconds = Number.parseInt(retryAfterHeader, 10)
     return new PlanServiceError(code, Number.isFinite(seconds) && seconds > 0 ? seconds : null)
   }

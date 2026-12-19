@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ChevronDown, CircleHelp, CloudOff, FlaskConical, Moon, Plus, RotateCw, Route, Sun, X } from 'lucide-react'
 import 'leaflet/dist/leaflet.css'
@@ -50,6 +50,9 @@ function App() {
   const [error, setError] = useState('')
   // Inputs of a plan that failed for a temporary reason, kept for "Try again".
   const [retry, setRetry] = useState(null)
+  const outage = useRef(null)
+  // Move focus to the outage panel so keyboard users are not left on <body>.
+  useEffect(() => { if (retry) outage.current?.focus() }, [retry])
   const [light, setLight] = useState(false)
   const [expanded, setExpanded] = useState(true)
   const request = useRef(null)
@@ -148,12 +151,17 @@ function App() {
                 : error ? 'Trip could not be planned' : 'No routes found'}</h2>
               {busy ? <><p>Checking weather at each arrival time.</p><div className="skeleton" />
                 <div className="skeleton" /><button onClick={loadSample}>Cancel and load sample</button></> :
-                retry ? <div className="outage">
+                retry ? <div className="outage" ref={outage} tabIndex={-1}>
                   <CloudOff size={28} aria-hidden="true" />
                   <p>{error.message}</p>
                   <p className="trip-kept">{names[0]} → {names[1]}</p>
-                  <button className="primary" onClick={() => submit(retry)}><RotateCw size={16} />Try again</button>
-                  <button onClick={() => edit(false)}>Edit trip</button>
+                  {error.kind === 'timeout' ? <>
+                    <button className="primary" onClick={() => edit(false)}>Edit trip</button>
+                    <button onClick={() => submit(retry)}><RotateCw size={16} />Try again</button>
+                  </> : <>
+                    <button className="primary" onClick={() => submit(retry)}><RotateCw size={16} />Try again</button>
+                    <button onClick={() => edit(false)}>Edit trip</button>
+                  </>}
                   <button onClick={loadSample}><FlaskConical size={16} />View sample trip</button>
                 </div> :
                 <><p>{error.message || error || 'Try another departure or destination.'}</p>

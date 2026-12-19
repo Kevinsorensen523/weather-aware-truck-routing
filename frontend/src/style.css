@@ -148,6 +148,7 @@ h2 span { font-size: 12px; background: var(--border); padding: 2px 7px; border-r
 .gusts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; font-weight: 600 }
 .gusts small { color: var(--muted); font-weight: 450 }
 .outage { display: grid; gap: 10px; justify-items: start }
+.outage:focus { outline: none }
 .outage > svg { color: var(--muted) }
 .outage p { margin: 0 }
 .outage .trip-kept { color: var(--text); font-weight: 600 }

@@ -84,3 +84,12 @@ test('validation errors are not treated as temporary', async t => {
   }, { status: 400 }))
   await assert.rejects(planTrip(sampleTrip().input), error => !(error instanceof PlanServiceError))
 })
+
+test('timeouts suggest a wider interval and unknown codes do not match prototype keys', async () => {
+  const { PlanServiceError, serviceErrorFor } = await import('../src/planning.js')
+  const timeout = new PlanServiceError('timeout')
+  assert.match(timeout.message, /wider sampling interval/)
+  assert.equal(serviceErrorFor(400, 'toString', null), null)
+  assert.equal(serviceErrorFor(400, undefined, null), null)
+  assert.equal(serviceErrorFor(503, 'toString', null).kind, 'server')
+})
