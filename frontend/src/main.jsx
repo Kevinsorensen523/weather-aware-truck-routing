@@ -54,8 +54,8 @@ const firstTrip = () => loadTrip() ?? welcome()
 function Welcome({ plan, sample }) {
   return <section className="empty welcome" aria-labelledby="welcome-title">
     <h2 id="welcome-title">Plan a weather-aware truck trip</h2>
-    <p>Enter an origin, a destination, a departure time and the load. Skyhaul compares up to three
-      routes using the live forecast at the hour the truck reaches each point.</p>
+    <p>Enter an origin, a destination, a departure time and the load. Skyhaul compares three
+      distinct routes using the live forecast at the hour the truck reaches each point.</p>
     <button className="primary" onClick={plan}><Plus size={16} />Plan a trip</button>
     <button onClick={sample}><FlaskConical size={16} />View sample trip</button>
     <small>The sample uses illustrative weather, not a live forecast.</small>
