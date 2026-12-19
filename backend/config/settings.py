@@ -92,7 +92,10 @@ REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
     "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.AnonRateThrottle"],
-    "DEFAULT_THROTTLE_RATES": {"anon": os.environ.get("API_THROTTLE_RATE", "30/min")},
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": os.environ.get("API_THROTTLE_RATE", "30/min"),
+        "places": os.environ.get("PLACES_THROTTLE_RATE", "60/min"),
+    },
     # Number of trusted reverse proxies in front of the app. 0 = ignore the
     # client-supplied X-Forwarded-For header so it cannot be used to dodge throttling.
     "NUM_PROXIES": int(os.environ.get("NUM_PROXIES", "0")),
@@ -105,6 +108,7 @@ ROUTING_SERVICES = {
         "GEOCODING_BASE_URL", "https://nominatim.openstreetmap.org"
     ),
     "GEOCODING_COUNTRY_CODES": os.environ.get("GEOCODING_COUNTRY_CODES", "us"),
+    "PLACES_BASE_URL": os.environ.get("PLACES_BASE_URL", "https://photon.komoot.io"),
     "OSRM_BASE_URL": os.environ.get("OSRM_BASE_URL", "https://router.project-osrm.org"),
     "OPEN_METEO_BASE_URL": os.environ.get("OPEN_METEO_BASE_URL", "https://api.open-meteo.com"),
     "HTTP_TIMEOUT_SECONDS": _env_float("HTTP_TIMEOUT_SECONDS", 10.0),

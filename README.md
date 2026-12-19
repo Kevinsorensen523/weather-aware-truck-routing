@@ -34,6 +34,7 @@ POST /api/routes/plan/
 | `backend/routing/views.py` | Thin controllers |
 | `backend/routing/exceptions.py` | Domain errors and the API-wide error envelope |
 | `backend/routing/services/geocoding.py` | Nominatim lookup, 24 h cache (failed lookups are not cached) |
+| `backend/routing/services/places.py` | Autocomplete via Photon (US only, de-duplicated, prefix and city matches first), 24 h cache |
 | `backend/routing/services/osrm.py` | Up to 3 route alternatives, 15 min cache |
 | `backend/routing/services/weather.py` | Open-Meteo, batches of 50 points per request, 30 min cache |
 | `backend/routing/services/geo_utils.py` | Haversine distance, checkpoint sampling, ETA |
@@ -87,7 +88,8 @@ Configuration comes from environment variables. All are optional in development
 | `NUM_PROXIES` | `0` | Number of trusted reverse proxies; `0` ignores `X-Forwarded-For` |
 | `HTTP_TIMEOUT_SECONDS` | `10` | Timeout for each upstream call |
 | `GEOCODING_COUNTRY_CODES` | `us` | Empty means worldwide |
-| `GEOCODING_BASE_URL`, `OSRM_BASE_URL`, `OPEN_METEO_BASE_URL` | public servers | |
+| `PLACES_THROTTLE_RATE` | `60/min` | Autocomplete limit per client IP, separate from route planning |
+| `GEOCODING_BASE_URL`, `PLACES_BASE_URL`, `OSRM_BASE_URL`, `OPEN_METEO_BASE_URL` | public servers | |
 
 ---
 
@@ -315,6 +317,41 @@ All responses use one envelope: `{"success": bool, "data": object|null, "error":
 ### `GET /api/health/`
 
 Returns `{"success": true, "data": {"status": "ok"}, "error": null}`.
+
+### `GET /api/places/suggest/?q=<text>&limit=5`
+
+Type-ahead suggestions for the origin and destination fields.
+
+| Param | Rules |
+|---|---|
+| `q` | 3–100 characters after trimming |
+| `limit` | 1–8 (default 5) |
+
+Results are US-only. Duplicates are removed by location, and results are
+ordered with name-prefix matches first, then cities before addresses. When a
+user picks a suggestion, send `"lat,lon"` as `origin` or `destination` in the
+plan request. The backend parses coordinates directly, at full precision, and
+skips geocoding.
+
+```json
+{"success": true, "error": null,
+ "data": {"query": "dallas tx",
+          "suggestions": [{"label": "Dallas, Texas, United States", "name": "Dallas",
+                           "city": "Dallas", "state": "Texas", "country": "United States",
+                           "lat": 32.7762719, "lon": -96.7968559, "type": "city"}]}}
+```
+
+- `name`, `city`, `state`, `country` and `type` may be `null`. `lat` and `lon` are always numbers.
+- No match returns `200` with `"suggestions": []`.
+- Errors:
+  - 400 `validation_error` (`error.details.q` or `error.details.limit`)
+  - 429 `throttled`, with a `Retry-After` header; this limit is separate from route planning
+  - 502 `upstream_unavailable`
+  - 504 `upstream_timeout`
+
+Public Nominatim forbids autocomplete, so suggestions come from
+[Photon](https://photon.komoot.io), which also uses OpenStreetMap data. The
+final geocoding of free text in `POST /api/routes/plan/` still uses Nominatim.
 
 ### `POST /api/routes/plan/`
 
