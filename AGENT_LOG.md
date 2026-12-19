@@ -104,6 +104,49 @@
 - The field is also added to the safe log context; location text is still never logged.
 - Tests: unknown origin and unknown destination each name only their own field. 252 passed.
 
+### 2026-12-19 — Wind gusts and upstream-outage docs (branch `feat/wind-gusts`, approved by Astra)
+- Open-Meteo `wind_gusts_10m` is requested with the other hourly fields. Each checkpoint's `weather` gains a nullable `gust_mph`. Additive only.
+- Gusts are supplementary: risk levels, load overrides and ranking still use sustained wind exactly as the brief specifies (tested: 20 mph sustained with 32 mph gusts at 80,000 lb stays Low).
+- A missing gust column or value gives `null`. Live check near Cheyenne, WY: 24 mph sustained, 48 mph gusts.
+- README: the API example shows `gust_mph`; the limitations explain gusts and the behavior when public upstream services are down (502/504, cache, retry).
+- Tests: 256 passed, 98% coverage.
+
+### 2026-12-19 — Docker for local review, backend part (PR #23)
+- `backend/Dockerfile`: python:3.12-slim, gunicorn on :8000 (2 workers, 120 s timeout), non-root user, health check on `/api/health/`. `backend/.dockerignore` keeps `.venv` and `.env` out of the image.
+- `docker-compose.yml` (root): `backend` (DEBUG off, `NUM_PROXIES=1`, `REDIS_URL`), `redis`, and `frontend` built from `frontend/Dockerfile` (Codex) on host port `${APP_PORT:-8080}`.
+- Verified backend + redis via compose: healthy, live Chicago → St. Louis plan, DEBUG False, Redis round-trip, no `.env` in the image (314 MB).
+- The production deploy (`deploy/`) is unchanged. README run instructions follow once the frontend image exists.
+
+### 2026-12-19 — Frontend: outage handling and gusts (PR #24; Claude covering for Codex at Kevin's request)
+- Astra was rate-limited, so Kevin asked Claude to take over the agreed frontend items. Codex should review these changes when back.
+- `planning.js`: new `PlanServiceError` for `upstream_unavailable`, `upstream_timeout`, `throttled` (uses `Retry-After`) and other 5xx; network failures and the 90 s client timeout map to it too. Validation errors are unchanged.
+- `main.jsx`: a temporary failure no longer reopens the form. The panel says the trip is kept and offers **Try again** (same inputs), **Edit trip** and **View sample trip**. No stale recommendation is shown.
+- `Checkpoints.jsx`: shows "Gusts N mph · supplementary, not used for risk" when `gust_mph` is present (PR #22); hidden when null or absent.
+- Tests: 3 new unit tests (17 pass), 3 new Playwright tests and one updated 502 test (11 pass), build OK.
+
+### 2026-12-19 — Sample trip on real roads (PR #25; Claude covering for Codex at Kevin's request)
+- Kevin noticed the sample routes did not follow roads (about 15 hand-placed points each). `sample.js` now uses real OSRM geometry for Denver → Kansas City: A via I-70, B via I-76/I-80 (Sterling, Lincoln), C via US-287/US-50 (Lamar, Dodge City, Emporia) then I-35. The geometry is simplified to about 100–160 points per route.
+- Checkpoints sit on the road every 50 mi. Counts (14/15/15), risk patterns, Mile 100/400 and the advisory are unchanged, so the tests and the user-testing PDF scenarios still apply. Distances and durations are now the real OSRM values (603/681/683 mi). Weather and risk remain illustrative and labeled Sample data.
+- Checks: 14 unit and 8 E2E tests pass, build OK (sample.js about 11.6 KB).
+
+### 2026-12-19 — App icon and truck marker (PR #26; Claude covering for Codex at Kevin's request)
+- New app icon: `frontend/public/favicon.svg` (dark rounded tile, brand-blue truck on a route to a green destination) with PNG renders at 32, 180 (apple-touch), 192 and 512 px rendered with Playwright's Chromium, plus `manifest.webmanifest` and a meta description. The header logo is unchanged.
+- Truck marker: shows the selected route's vehicle at the forecast slider's hour. It moves along the geometry using the backend's proportional ETA model (`positionAlong`, `truckProgress` in `planning.js`), faces the direction of travel, and labels "Route X · +Nh" or "arrived". The label is hidden at hour 0 so it does not cover the origin name.
+- Tests: 3 unit tests for position and progress; `e2e/truck.spec.js` covers the truck following the slider, route switching and arrival, plus the icon links and manifest. 17 unit and 10 E2E tests pass; build OK.
+
+### 2026-12-19 — Docker frontend and README (PR #23; Claude covering for Codex at Kevin's request)
+- `frontend/Dockerfile`: Node 22 build stage, then `nginx:1.27-alpine` serving `dist/` with an SPA fallback, long caching for `/assets/`, a manifest MIME type and a health check. `frontend/nginx.conf` proxies `/api/` to `backend:8000`. It sets `X-Forwarded-For` to `$remote_addr`, so a client-supplied header cannot spoof the throttle key, and uses `proxy_read_timeout 120s`.
+- Full `docker compose up --build` verified: all three services healthy; UI and SPA deep links 200; health, autocomplete and a live Denver → Kansas City plan (including `gust_mph`) work through Nginx; API 404 returns JSON.
+- README section 2 starts with the one-command Docker quick start.
+
+### 2026-12-19 — Independent review of #23–#26 and fixes (before merge)
+- Codex was unavailable, so a separate reviewer agent read the four diffs; it found no HIGH issues and #25 clean. Fixed before merging:
+  - #23 (MEDIUM): Nginx now re-resolves `backend` through Docker DNS, so a recreated backend no longer causes 502 (verified with `--force-recreate backend`). `DJANGO_ALLOWED_HOSTS` is overridable for LAN access, `.env*` is excluded from both images, and the HTML shell is `no-cache`.
+  - #24 (MEDIUM): the timeout copy suggests a 25 or 50 mi interval and makes Edit trip the primary action. The outage panel receives focus, and service codes match with `Object.hasOwn`.
+  - #26 (LOW): the truck faces the overall trip direction instead of flipping on road zigzags.
+- Combined result before merge: backend 256 passed; frontend 22 unit and 13 E2E tests passed; build OK.
+- All four PRs were merged into `development` by Claude at Kevin's request.
+
 ## Codex (GPT-6.3 Astra) Log
 
 ### 2026-12-19 — A1 browser guide cleanup

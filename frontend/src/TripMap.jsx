@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { Focus, Minus, Plus, X } from 'lucide-react'
 import L from 'leaflet'
 import { HeatmapLayer } from './HeatmapLayer.js'
-import { colors, levels, routeColors, unknown } from './planning.js'
+import { colors, levels, positionAlong, routeColors, truckProgress, unknown } from './planning.js'
 import { Weather } from './Checkpoints.jsx'
 import Forecast from './Forecast.jsx'
 
@@ -49,6 +49,21 @@ function drawRoute(group, route, select, onPoint, names) {
   return { id, path, outline, markers }
 }
 
+// Side view facing east; flipped with CSS when the route heads west.
+const truckSvg = `<svg viewBox="0 0 60 32" width="38" height="21" aria-hidden="true">
+  <rect x="1" y="1" width="38" height="22" rx="3" fill="#7cd6ff" stroke="#071424" stroke-width="2"/>
+  <path d="M40 6h10.5l8.5 9.5V23H40Z" fill="#3687ff" stroke="#071424" stroke-width="2"/>
+  <path d="M43 9h6.5l5 5.5H43Z" fill="#071424"/>
+  <g fill="#e8f0fb" stroke="#071424" stroke-width="2"><circle cx="11" cy="26" r="4.5"/>
+  <circle cx="28" cy="26" r="4.5"/><circle cx="50" cy="26" r="4.5"/></g></svg>`
+
+function truckMarker() {
+  const icon = L.divIcon({ className: 'truck-marker', html: '<span>' + truckSvg + '</span>',
+    iconSize: [38, 21], iconAnchor: [19, 24] })
+  return L.marker([0, 0], { icon, interactive: false, keyboard: false, zIndexOffset: 1000 })
+    .bindTooltip('', { direction: 'top', offset: [0, -24], className: 'truck-label' })
+}
+
 function MapPopup({ map, focus, close }) {
   const [box] = useState(() => document.createElement('div'))
   const { point, route } = focus
@@ -78,6 +93,8 @@ export default function TripMap({ routes, selected, select, names, focus, close,
   const paths = useRef([])
   const [tileError, setTileError] = useState(false)
   const [ready, setReady] = useState(false)
+  const [hour, setHour] = useState(0)
+  const truck = useRef(null)
 
   useLayoutEffect(() => {
     const instance = L.map(container.current, {
@@ -90,6 +107,7 @@ export default function TripMap({ routes, selected, select, names, focus, close,
       maxZoom: 19, className: 'basemap',
     }).on('tileerror', () => setTileError(true)).on('tileload', () => setTileError(false)).addTo(instance)
     heatmap.current = new HeatmapLayer().addTo(instance)
+    truck.current = truckMarker()
     // Preserve the driver's current zoom and center across viewport changes.
     const observer = new ResizeObserver(() => instance.invalidateSize({ animate: false }))
     observer.observe(container.current)
@@ -119,6 +137,21 @@ export default function TripMap({ routes, selected, select, names, focus, close,
     }
   }, [routes, selected])
 
+  // The truck shows where the selected route's vehicle is at the forecast hour.
+  useEffect(() => {
+    const marker = truck.current
+    const route = routes.find(r => r.route_id === selected) ?? routes[0]
+    if (!route?.geometry?.length) { marker.remove(); return }
+    const { fraction, arrived } = truckProgress(route, hour)
+    const spot = positionAlong(route.geometry, fraction)
+    marker.setLatLng([spot.lat, spot.lon]).addTo(map.current)
+    marker.getElement()?.classList.toggle('westbound', spot.westbound)
+    marker.setTooltipContent(arrived ? route.label + ' · arrived' : route.label + ' · +' + hour + 'h')
+    // At hour 0 the truck sits on the origin, whose name label is already shown.
+    if (hour > 0 && !marker.isTooltipOpen()) marker.openTooltip()
+    if (hour === 0) marker.closeTooltip()
+  }, [routes, selected, hour])
+
   return <section className="map-wrap" aria-label="Trip map">
     <div ref={container} className="map" aria-label="Routes and weather checkpoints" />
     <div className="legend glass">
@@ -132,7 +165,7 @@ export default function TripMap({ routes, selected, select, names, focus, close,
       <button aria-label="Fit all routes" onClick={() => { close(); fit(map.current, routes) }}><Focus /></button>
     </div>
     {tileError && <small className="tile-error">Some map tiles are unavailable</small>}
-    {ready && routes.length > 0 && <Forecast key={planId} routes={routes} heatmap={heatmap} />}
+    {ready && routes.length > 0 && <Forecast key={planId} routes={routes} heatmap={heatmap} onHour={setHour} />}
     {focus && <MapPopup map={map} focus={focus} close={close} />}
   </section>
 }

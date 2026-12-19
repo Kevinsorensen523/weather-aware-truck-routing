@@ -42,3 +42,54 @@ test('a legacy location miss keeps the form message without guessing a field fro
     return true
   })
 })
+
+test('upstream failures become retryable service errors with friendly copy', async t => {
+  const { PlanServiceError } = await import('../src/planning.js')
+  const { input } = sampleTrip()
+  for (const [status, code, pattern] of [
+    [502, 'upstream_unavailable', /not responding/],
+    [504, 'upstream_timeout', /too long/],
+  ]) {
+    t.mock.method(globalThis, 'fetch', async () => Response.json({
+      success: false, data: null, error: { code, message: 'The weather service is unreachable.', details: {} },
+    }, { status }))
+    await assert.rejects(planTrip(input), error => {
+      assert.ok(error instanceof PlanServiceError)
+      assert.equal(error.kind, code)
+      assert.match(error.message, pattern)
+      assert.match(error.message, /trip is kept/)
+      return true
+    })
+    t.mock.restoreAll()
+  }
+})
+
+test('throttling uses Retry-After when present', async t => {
+  const { PlanServiceError } = await import('../src/planning.js')
+  t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({
+    success: false, data: null, error: { code: 'throttled', message: 'Request was throttled.', details: {} },
+  }), { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '42' } }))
+  await assert.rejects(planTrip(sampleTrip().input), error => {
+    assert.ok(error instanceof PlanServiceError)
+    assert.equal(error.retryAfter, 42)
+    assert.match(error.message, /about 42 s/)
+    return true
+  })
+})
+
+test('validation errors are not treated as temporary', async t => {
+  const { PlanServiceError } = await import('../src/planning.js')
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    success: false, error: { code: 'validation_error', message: 'Invalid request.', details: { load_weight_lb: ['Too heavy.'] } },
+  }, { status: 400 }))
+  await assert.rejects(planTrip(sampleTrip().input), error => !(error instanceof PlanServiceError))
+})
+
+test('timeouts suggest a wider interval and unknown codes do not match prototype keys', async () => {
+  const { PlanServiceError, serviceErrorFor } = await import('../src/planning.js')
+  const timeout = new PlanServiceError('timeout')
+  assert.match(timeout.message, /wider sampling interval/)
+  assert.equal(serviceErrorFor(400, 'toString', null), null)
+  assert.equal(serviceErrorFor(400, undefined, null), null)
+  assert.equal(serviceErrorFor(503, 'toString', null).kind, 'server')
+})

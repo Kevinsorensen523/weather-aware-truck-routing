@@ -49,6 +49,33 @@ POST /api/routes/plan/
 
 ## 2. Setup
 
+### Quick start with Docker (one command)
+
+Requirements: Docker with Compose v2, and internet access for the public
+routing, geocoding and weather services.
+
+```bash
+docker compose up --build
+```
+
+Open <http://localhost:8080>. The UI is at `/` and the API at `/api/`
+(for example <http://localhost:8080/api/health/>). Set `APP_PORT=9000` to use
+another port. To open it from another device, add that address to the allowed
+hosts, for example `DJANGO_ALLOWED_HOSTS=backend,localhost,192.168.1.20 docker compose up --build`.
+Stop with `Ctrl+C`, then `docker compose down`.
+
+| Service | Image | Role |
+|---|---|---|
+| `frontend` | `frontend/Dockerfile` (Node build, then Nginx) | Serves the built app on port 80 inside the network and proxies `/api/` to the backend |
+| `backend` | `backend/Dockerfile` (Python 3.12, gunicorn) | Django API on port 8000, `DJANGO_DEBUG=false`, runs as a non-root user |
+| `redis` | `redis:7-alpine` | Shared cache and throttle counters (`REDIS_URL`) |
+
+The compose file uses a placeholder secret key for local review; export
+`DJANGO_SECRET_KEY` to override it. The live test server does not use Docker
+(see section 8).
+
+### Manual setup
+
 Requirements: Python 3.11 or later, and internet access for the live API (the tests need none).
 
 ```bash
@@ -246,7 +273,7 @@ Abridged shape of the response:
       "checkpoints": [{
         "index": 3, "lat": 41.90554, "lon": -88.98648, "mile": 75.0,
         "eta": "2026-12-19T06:19:47Z",
-        "weather": {"wind_mph": 0.9, "rain_in_hr": 0.0, "snow_in_hr": 0.0,
+        "weather": {"wind_mph": 0.9, "gust_mph": 4.3, "rain_in_hr": 0.0, "snow_in_hr": 0.0,
                     "forecast_time": "2026-12-19T06:00:00Z"},
         "risk": {"overall": {"level": 0, "label": "Low"},
                  "wind": {"level": 0, "label": "Low"},
@@ -502,13 +529,27 @@ with No Travel miles. Rank 1 is recommended only when it is eligible.
 - **ETA:** each route's speed is treated as constant, so the ETA at a
   checkpoint is departure + duration × (mile ÷ route miles). Weather uses the
   forecast hour nearest that ETA.
-- **Weather fields:** wind is the 10 m sustained `wind_speed_10m`, not gusts.
+- **Weather fields:** risk uses the 10 m sustained `wind_speed_10m`, as the
+  brief's wind thresholds describe. `gust_mph` (`wind_gusts_10m`) is
+  supplementary: it is returned for each checkpoint so drivers of high-profile
+  trucks can see it, but it never changes a risk level, the load override or
+  the ranking. It is `null` when Open-Meteo has no gust value. Gusts are often
+  far above sustained wind (for example 24 mph sustained with 48 mph gusts near
+  Cheyenne, WY), which is why a corridor can read Low while gusts look high.
   Rain is `rain` + `showers`. Snow is `snowfall`. Open-Meteo reports each as a
   total for the preceding hour, which is already a per-hour rate.
 - **Truck restrictions:** the public OSRM server uses a car profile, so truck
   limits (height, weight, hazmat) are not modeled. OSRM's `summary` (road
   names) is often empty when steps are disabled, so the UI should fall back
   to `label`.
+- **Public upstream services:** geocoding (Nominatim), autocomplete (Photon),
+  routing (OSRM demo server) and weather (Open-Meteo) are free public servers
+  with no service guarantee. When one is down or slow the API answers with
+  502 `upstream_unavailable` or 504 `upstream_timeout` in the usual envelope;
+  nothing crashes and nothing partial is returned. Retrying a little later
+  usually works, and cached answers (geocoding 24 h, weather 30 min) keep
+  repeated trips working through short outages. A production deployment would
+  use a self-hosted OSRM with a truck profile and a paid geocoder.
 - **Usage limits:** Nominatim's usage policy allows 1 request per second, and
   the public OSRM and Open-Meteo servers are rate-limited. Responses are cached
   in process memory (LocMemCache), or in Redis when `REDIS_URL` is set.

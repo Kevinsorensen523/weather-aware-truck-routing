@@ -1,12 +1,12 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ChevronDown, CircleHelp, FlaskConical, Moon, Plus, Route, Sun, X } from 'lucide-react'
+import { ChevronDown, CircleHelp, CloudOff, FlaskConical, Moon, Plus, RotateCw, Route, Sun, X } from 'lucide-react'
 import 'leaflet/dist/leaflet.css'
 import './style.css'
 import TripMap from './TripMap.jsx'
 import TripForm from './TripForm.jsx'
 import Routes from './Routes.jsx'
-import { colors, levels, planTrip, PlanValidationError } from './planning.js'
+import { colors, levels, planTrip, PlanServiceError, PlanValidationError } from './planning.js'
 import { stopName } from './places.js'
 import { sampleTrip } from './sample.js'
 import logo from '../truck.svg'
@@ -48,6 +48,11 @@ function App() {
   const [focus, setFocus] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // Inputs of a plan that failed for a temporary reason, kept for "Try again".
+  const [retry, setRetry] = useState(null)
+  const outage = useRef(null)
+  // Move focus to the outage panel so keyboard users are not left on <body>.
+  useEffect(() => { if (retry) outage.current?.focus() }, [retry])
   const [light, setLight] = useState(false)
   const [expanded, setExpanded] = useState(true)
   const request = useRef(null)
@@ -73,6 +78,7 @@ function App() {
     request.current?.abort()
     setBusy(false)
     setError('')
+    setRetry(null)
     setDraft(null)
     show(sampleTrip())
   }
@@ -81,6 +87,7 @@ function App() {
     const defaults = sampleTrip().input
     setDraft(newTrip ? { ...defaults, origin: '', destination: '', load: '', interval: 25 } : input)
     setError('')
+    setRetry(null)
     close()
   }
 
@@ -91,6 +98,7 @@ function App() {
     setDraft(null)
     setBusy(true)
     setError('')
+    setRetry(null)
     show({ input: values, plan: empty })
     try {
       const result = await planTrip(values, controller.signal)
@@ -98,11 +106,17 @@ function App() {
     } catch (failure) {
       if (request.current !== controller) return
       if (controller.signal.aborted && controller.signal.reason !== 'timeout') return
+      const temporary = failure instanceof PlanServiceError ? failure
+        : controller.signal.reason === 'timeout' ? new PlanServiceError('timeout')
+        : failure instanceof TypeError ? new PlanServiceError('network') : null
+      if (temporary) {
+        // Nothing is wrong with the trip: keep it and offer a retry instead of the form.
+        setRetry(values)
+        setError(temporary)
+        return
+      }
       setDraft(values)
-      setError(failure instanceof PlanValidationError ? failure :
-        controller.signal.reason === 'timeout' ? 'Planning timed out. Try a wider sampling interval.'
-        : failure instanceof TypeError ? 'Cannot reach the route service. Check your connection and try again.'
-        : failure.message)
+      setError(failure instanceof PlanValidationError ? failure : failure.message)
     } finally {
       clearTimeout(timeout)
       if (request.current === controller) setBusy(false)
@@ -133,9 +147,23 @@ function App() {
           {plan.routes.length > 0 ? <Routes key={planId} {...{ plan, input, selected, select }}
             onPoint={(route, point) => openPoint(route, point, true)} edit={() => edit(false)} />
             : <section className="empty" role="status">
-              <h2>{busy ? 'Planning your trip…' : error ? 'Trip could not be planned' : 'No routes found'}</h2>
+              <h2>{busy ? 'Planning your trip…' : retry ? 'Service temporarily unavailable'
+                : error ? 'Trip could not be planned' : 'No routes found'}</h2>
               {busy ? <><p>Checking weather at each arrival time.</p><div className="skeleton" />
                 <div className="skeleton" /><button onClick={loadSample}>Cancel and load sample</button></> :
+                retry ? <div className="outage" ref={outage} tabIndex={-1}>
+                  <CloudOff size={28} aria-hidden="true" />
+                  <p>{error.message}</p>
+                  <p className="trip-kept">{names[0]} → {names[1]}</p>
+                  {error.kind === 'timeout' ? <>
+                    <button className="primary" onClick={() => edit(false)}>Edit trip</button>
+                    <button onClick={() => submit(retry)}><RotateCw size={16} />Try again</button>
+                  </> : <>
+                    <button className="primary" onClick={() => submit(retry)}><RotateCw size={16} />Try again</button>
+                    <button onClick={() => edit(false)}>Edit trip</button>
+                  </>}
+                  <button onClick={loadSample}><FlaskConical size={16} />View sample trip</button>
+                </div> :
                 <><p>{error.message || error || 'Try another departure or destination.'}</p>
                   <button className="primary" onClick={() => edit(false)}>Edit trip</button></>}
             </section>}

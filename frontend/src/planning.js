@@ -55,6 +55,36 @@ export class PlanValidationError extends Error {
   }
 }
 
+const serviceMessages = {
+  upstream_unavailable: 'A public routing, geocoding or weather service is not responding right now.',
+  upstream_timeout: 'A public routing, geocoding or weather service took too long to answer.',
+  throttled: 'Too many plans were requested in a short time.',
+  network: 'Cannot reach the route service. Check your connection.',
+  timeout: 'Planning took longer than 90 seconds. A wider sampling interval (25 or 50 mi) checks fewer points and is faster.',
+  server: 'The route service is temporarily unavailable.',
+}
+
+// Temporary failures: the trip itself is fine, so the UI offers a retry with
+// the same inputs instead of reopening the form.
+export class PlanServiceError extends Error {
+  constructor(kind, retryAfter = null) {
+    const wait = retryAfter ? `Try again in about ${retryAfter} s.`
+      : kind === 'timeout' ? 'Your trip is kept; edit it or try again.' : 'Your trip is kept, so you can try again.'
+    super((serviceMessages[kind] ?? serviceMessages.server) + ' ' + wait)
+    this.kind = kind
+    this.retryAfter = retryAfter
+  }
+}
+
+export function serviceErrorFor(status, code, retryAfterHeader) {
+  if (Object.hasOwn(serviceMessages, code ?? '')) {
+    const seconds = Number.parseInt(retryAfterHeader, 10)
+    return new PlanServiceError(code, Number.isFinite(seconds) && seconds > 0 ? seconds : null)
+  }
+  if (status >= 500) return new PlanServiceError('server')
+  return null
+}
+
 export async function planTrip(input, signal) {
   const response = await fetch('/api/routes/plan/', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
@@ -70,6 +100,8 @@ export async function planTrip(input, signal) {
     if (['validation_error', 'too_many_checkpoints', 'location_not_found'].includes(error?.code)) {
       throw new PlanValidationError(error)
     }
+    const service = serviceErrorFor(response.status, error?.code, response.headers.get('Retry-After'))
+    if (service) throw service
     throw new Error(error?.message || 'The route service is unavailable. Please try again.')
   }
   return body.data
@@ -94,4 +126,33 @@ export function departureWindow(now) {
     min: localTime(now),
     max: localTime(new Date(now.getTime() + 7 * 86400000)),
   }
+}
+
+// Where the truck is after `fraction` (0–1) of the trip. The backend's ETAs are
+// proportional to distance, so the same fraction of the route length is used here.
+// `westbound` follows the whole trip (origin vs destination), so the truck does not
+// flip back and forth on small zigzags of real road geometry.
+export function positionAlong(geometry, fraction) {
+  if (!geometry?.length) return null
+  const westbound = geometry[geometry.length - 1][1] < geometry[0][1]
+  const scale = Math.cos(geometry[0][0] * Math.PI / 180)
+  const lengths = geometry.slice(1).map(([lat, lon], i) =>
+    Math.hypot(lat - geometry[i][0], (lon - geometry[i][1]) * scale))
+  const total = lengths.reduce((sum, length) => sum + length, 0)
+  let remaining = Math.min(Math.max(fraction, 0), 1) * total
+  for (let i = 0; i < lengths.length; i++) {
+    const [a, b] = [geometry[i], geometry[i + 1]]
+    if (remaining <= lengths[i] || i === lengths.length - 1) {
+      const t = lengths[i] ? Math.min(remaining / lengths[i], 1) : 1
+      return { lat: a[0] + (b[0] - a[0]) * t, lon: a[1] + (b[1] - a[1]) * t, westbound }
+    }
+    remaining -= lengths[i]
+  }
+  const [lat, lon] = geometry[geometry.length - 1]
+  return { lat, lon, westbound }
+}
+
+export function truckProgress(route, hour) {
+  const fraction = route.duration_seconds > 0 ? hour * 3600 / route.duration_seconds : 1
+  return { fraction: Math.min(fraction, 1), arrived: fraction >= 1 }
 }
