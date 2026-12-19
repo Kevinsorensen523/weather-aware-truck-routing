@@ -238,7 +238,8 @@ class TestPlanResponse:
         register_happy_path(mocked, alert_fn=lambda lat, lon: [nws_alert_feature()])
         data = client.post(PLAN_URL, plan_payload(), format="json").json()["data"]
         assert data["alerts_status"] == "ok"
-        assert data["timing_model"] == {"truck_max_speed_mph": 65.0, "rest_breaks": True}
+        assert data["timing_model"] == {"truck_max_speed_mph": 65.0, "rest_breaks": True,
+                                        "routing_profile": "car (OSRM, truck speed cap only)"}
         assert [o["offset_hours"] for o in data["departure_options"]] == [0, 3, 6, 12, 24]
         assert "already the safest" in data["departure_advice"]
         route = data["routes"][0]

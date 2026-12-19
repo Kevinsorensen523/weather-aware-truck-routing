@@ -14,7 +14,7 @@ from typing import Any, Optional, Sequence, TypeVar
 from django.conf import settings
 
 from routing.exceptions import LocationNotFound, TooManyCheckpoints
-from routing.services import alerts, departures, geocoding, osrm, route_search, weather
+from routing.services import alerts, departures, geocoding, ors, osrm, route_search, weather
 from routing.services.geo_utils import (
     ALLOWED_SAMPLING_INTERVALS_MILES,
     TimedCheckpoint,
@@ -62,6 +62,7 @@ class PlanRequest:
     load_weight_lb: float
     sampling_interval_miles: int
     rest_breaks: bool = True
+    hazmat: bool = False
 
 
 @dataclass(frozen=True)
@@ -489,7 +490,8 @@ def _plan_weather_and_alerts(
 def plan_routes(request: PlanRequest) -> dict[str, Any]:
     origin = _geocode_field("origin", request.origin)
     destination = _geocode_field("destination", request.destination)
-    options = route_search.find_three_routes(origin, destination)
+    truck = ors.restrictions(request.load_weight_lb, request.hazmat)
+    options = route_search.find_three_routes(origin, destination, truck=truck)
     sampled = [_sample_route(option, request) for option in options]
     _check_checkpoint_cap(options, [len(s.checkpoints) for s in sampled], request.sampling_interval_miles)
     analyses, alerts_result = _plan_weather_and_alerts(sampled, request)
@@ -516,6 +518,7 @@ def plan_routes(request: PlanRequest) -> dict[str, Any]:
             "load_weight_lb": request.load_weight_lb,
             "sampling_interval_miles": request.sampling_interval_miles,
             "rest_breaks": request.rest_breaks,
+            "hazmat": request.hazmat,
         },
         "recommended_route_id": recommended,
         "advisory": _advisory(decision, options={a.option.route_id: a.option for a in analyses.values()}),
@@ -526,6 +529,7 @@ def plan_routes(request: PlanRequest) -> dict[str, Any]:
         "timing_model": {
             "truck_max_speed_mph": settings.ROUTING_SERVICES["TRUCK_MAX_SPEED_MPH"],
             "rest_breaks": request.rest_breaks,
+            "routing_profile": route_search.routing_profile(),
         },
         "routes": routes,
     }
