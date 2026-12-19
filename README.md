@@ -451,12 +451,14 @@ Expected:
     followed all the way.
 12. Refresh the page while a trip is shown. The same trip and routes come back
     without a new request. A new tab still opens on the first screen.
+13. Open **Risk guide** and choose **Run rules check**. Expect "All 35 checks
+    pass", with each recommendation criterion deciding its own case.
 
 For keyboard navigation, select a route and open its checkpoint list. Each
 entry shows the arrival forecast, condition levels and risk drivers. Use
 the arrow keys on a route’s risk strip and press Enter to inspect a segment.
 Resizing the window preserves the map view. **Fit all routes** restores the full
-trip. The forecast can play at 1×, 2× or 4×. Missing readings appear as Unknown
+trip. The forecast plays at 1× (1.8 s per trip hour), 2×, 4× or 8×. Missing readings appear as Unknown
 and missing forecast cells are left off the heatmap.
 
 The map and its `HeatmapLayer` live in React refs. The client transposes the
@@ -479,6 +481,16 @@ All responses use one envelope: `{"success": bool, "data": object|null, "error":
 
 Returns `{"success": true, "data": {"status": "ok", "version": "1.2.0", "commit": "2852b6c"}, "error": null}`.
 The UI header shows the same values, e.g. `v1.2.0 · 2852b6c`, so every deploy is visible.
+
+### `GET /api/rules/check/`
+
+Runs the brief's rules on fixed cases through the same risk engine that ranks
+live routes, and returns the expected result next to the actual one. No outside
+service is called. Sections: `recommendation` (each of the four criteria
+deciding one case, plus a route with No Travel miles that is never recommended),
+`load` (both load rules at their strict limits) and `thresholds` (both sides of
+every band edge for wind, rain and snow). `all_passed` is true when every case
+matches. The planner's **Risk guide → Run rules check** shows this report.
 
 ### `GET /api/places/suggest/?q=<text>&limit=5`
 
