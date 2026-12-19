@@ -1,0 +1,167 @@
+import { test, expect } from 'playwright/test'
+import { sampleTrip } from '../src/sample.js'
+
+const places = '**/api/places/suggest/**'
+const planUrl = '**/api/routes/plan/'
+const chicago = { label: 'Chicago, Illinois, United States', lat: 41.8755616, lon: -87.6244212 }
+const button = (page, name) => page.getByRole('button', { name, exact: true })
+const field = (page, name) => page.getByRole('combobox', { name })
+const sample = () => {
+  const { plan } = sampleTrip()
+  return { ...plan, sample: false }
+}
+
+test.beforeEach(async ({ page }) => {
+  // Avoid external traffic and keep the map deterministic in CI.
+  await page.route('https://tile.openstreetmap.org/**', route => route.fulfill({
+    contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/>',
+  }))
+  await page.route('**/api/**', route => route.abort())
+  await page.goto('/')
+  await expect(page.getByText('Recommended', { exact: true })).toBeVisible()
+})
+
+test('keyboard access to checkpoint forecasts and the risk strip', async ({ page }) => {
+  await page.getByRole('button', { name: /Route C/ }).press('Enter')
+  await button(page, 'View 15 checkpoints').press('Enter')
+  const row = page.getByRole('dialog').getByRole('button', { name: /Mile 400/ })
+  await expect(row).toContainText('50 mph')
+  await row.press('Enter')
+  const popup = page.locator('.point-popup')
+  await expect(popup).toContainText('Driven by wind')
+  await expect(popup).toContainText('0.27 in/hr')
+  await expect(popup).toContainText('Severe')
+  await button(page, 'Close checkpoint').press('Enter')
+  const strip = page.getByRole('group', { name: /Route C risks/ })
+  await strip.getByRole('button').first().press('ArrowRight')
+  await expect(strip.getByRole('button').nth(1)).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(popup).toContainText('Mile 100')
+})
+
+test('scrubbing keeps the same map, route and arrival forecast', async ({ page }) => {
+  const slider = page.getByRole('slider', { name: 'Forecast hour' })
+  const canvas = page.locator('.forecast-canvas')
+  await page.evaluate(() => {
+    window.original = ['.leaflet-map-pane', '.forecast-canvas', '.leaflet-overlay-pane path']
+      .map(selector => document.querySelector(selector))
+  })
+  const pixels = () => canvas.evaluate(node => node.toDataURL())
+  await page.waitForFunction(() => {
+    const node = document.querySelector('.forecast-canvas')
+    return node.getContext('2d').getImageData(0, 0, node.width, node.height).data.some(value => value)
+  })
+  const first = await pixels()
+  await slider.press('End')
+  await expect(slider).toHaveValue('48')
+  await expect.poll(async () => (await pixels()) !== first).toBe(true)
+  await slider.press('Home')
+  await expect.poll(async () => (await pixels()) === first).toBe(true)
+  await button(page, 'Play forecast').click()
+  await expect(slider).not.toHaveValue('0')
+  await button(page, 'Pause forecast').click()
+  await page.getByRole('switch').click()
+  await expect(page.getByRole('switch')).not.toBeChecked()
+  expect(await page.evaluate(() => window.original.every(element => element.isConnected))).toBe(true)
+  await expect(page.getByText('Recommended', { exact: true })).toBeVisible()
+})
+
+test('zoom and center survive a viewport resize', async ({ page }) => {
+  const offset = () => page.evaluate(() => {
+    const label = document.querySelector('.city-name').getBoundingClientRect()
+    const map = document.querySelector('.map').getBoundingClientRect()
+    return [label.x - map.x - map.width / 2, label.y - map.y - map.height / 2]
+  })
+  const initial = await offset()
+  await button(page, 'Zoom in').click()
+  await expect.poll(async () => Math.abs((await offset())[0] - initial[0])).toBeGreaterThan(50)
+  await expect(page.locator('.leaflet-zoom-anim')).toHaveCount(0)
+  const before = await offset()
+  await page.setViewportSize({ width: 1250, height: 790 })
+  await expect.poll(async () => {
+    const after = await offset()
+    return Math.max(...after.map((value, index) => Math.abs(value - before[index])))
+  }).toBeLessThan(2)
+})
+
+test('selected coordinates follow a swap and a typed edit clears them', async ({ page }) => {
+  await page.route(places, route => route.fulfill({
+    json: { success: true, data: { suggestions: [chicago] } },
+  }))
+  const plans = []
+  await page.route(planUrl, route => {
+    plans.push(route.request().postDataJSON())
+    return route.fulfill({ json: { success: true, data: sample() } })
+  })
+  await button(page, 'Edit trip').click()
+  const origin = field(page, 'Origin')
+  await origin.fill('Chica')
+  await expect(page.getByRole('option')).toHaveCount(1)
+  await origin.press('ArrowDown')
+  await origin.press('Enter')
+  await expect(origin).toHaveValue(chicago.label)
+  await button(page, 'Swap origin and destination').click()
+  await button(page, 'Compare routes').click()
+  await expect(button(page, 'Edit trip')).toBeVisible()
+  expect(plans[0]).toMatchObject({ destination: '41.8755616,-87.6244212', origin: 'Kansas City, MO' })
+  await button(page, 'Edit trip').click()
+  await field(page, 'Destination').fill('Chicago Heights')
+  await button(page, 'Compare routes').click()
+  await expect(button(page, 'Edit trip')).toBeVisible()
+  expect(plans[1].destination).toBe('Chicago Heights')
+})
+
+test('a 429 pauses suggestions across fields while free text still works', async ({ page }) => {
+  let attempts = 0
+  await page.route(places, route => {
+    attempts++
+    return route.fulfill({ status: 429, headers: { 'Retry-After': '60' } })
+  })
+  await page.route(planUrl, route => route.fulfill({ json: { success: true, data: sample() } }))
+  await button(page, 'Edit trip').click()
+  for (const [name, value] of [['Origin', 'Boston'], ['Destination', 'Chicago']]) {
+    await field(page, name).fill(value)
+    await expect(page.getByText(/Suggestions paused/)).toBeVisible()
+  }
+  expect(attempts).toBe(1)
+  await button(page, 'Compare routes').click()
+  await expect(button(page, 'Load sample')).toBeVisible()
+})
+
+test('no stale recommendation on upstream error, empty results or No Travel', async ({ page }) => {
+  const blocked = sample()
+  blocked.advisory = 'No Travel conditions affect every route.'
+  blocked.routes.forEach(route => {
+    route.is_travelable = route.is_recommended = false
+    route.segment_miles['No Travel'] = 50
+  })
+  const replies = [
+    { status: 502, json: { success: false, error: { message: 'Weather service unavailable.' } } },
+    { json: { success: true, data: { routes: [] } } },
+    { json: { success: true, data: blocked } },
+  ]
+  await page.route(planUrl, route => route.fulfill(replies.shift()))
+  await button(page, 'Edit trip').click()
+  await button(page, 'Compare routes').click()
+  await expect(page.getByRole('dialog')).toContainText('Weather service unavailable.')
+  await button(page, 'Compare routes').click()
+  await expect(page.getByText('No routes found')).toBeVisible()
+  await button(page, 'Edit trip').click()
+  await button(page, 'Compare routes').click()
+  await expect(page.getByText(blocked.advisory)).toBeVisible()
+  await expect(page.getByText('Recommended', { exact: true })).toHaveCount(0)
+})
+
+test.describe('phone layout', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  test('trip panel and checkpoint work with touch', async ({ page }) => {
+    const details = button(page, 'Trip details')
+    await details.tap()
+    await expect(button(page, 'Edit trip')).toBeHidden()
+    await details.tap()
+    await page.getByRole('group', { name: /Route C risks/ }).getByRole('button').nth(7).tap()
+    await expect(page.locator('.point-popup')).toContainText('Mile 400')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  })
+})

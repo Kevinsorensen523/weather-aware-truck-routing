@@ -140,4 +140,8 @@ cases. No duplicate backend tests, new models or backend edits were needed.
 - Integrated the US suggestions endpoint from PR #6. Confirmed full-precision coordinates and free text together on a live Chicago to St. Louis request. The plan contract is unchanged.
 - A3 — Linked validation feedback to its input, including the sampling interval for the checkpoint cap. No interval is changed automatically.
 - Verification passed for 11 client tests and the production build. Chrome checked 320–1440 px layouts, mobile touch, keyboard navigation, stale responses, 429 cooldown and resize behavior. A local 147-frame run covered all 49 hours at about 60 fps with the same map, canvas and path.
-- A1–A5 remain separate follow-ups. The PDF from the first UI release predates this layout.
+
+### 2026-12-19 — A5 browser regression tests and user guide
+
+- Added a Playwright configuration, seven Chromium scenarios, an npm script, and browser verification in the existing frontend CI job. External traffic is mocked. No new API fields are required.
+- The English guide in Downloads is now `Skyhaul-User-Testing-A7.pdf`. It includes desktop and mobile screenshots, 15 numbered user checks and expected results. Kept the previous PDF for the older deployment.
