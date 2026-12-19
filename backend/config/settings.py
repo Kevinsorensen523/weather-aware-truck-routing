@@ -11,14 +11,18 @@ from pathlib import Path
 from django.core.exceptions import ImproperlyConfigured
 from django.core.management.utils import get_random_secret_key
 
+from config.env import cache_config, load_dotenv, parse_bool
+
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Local development convenience: values in backend/.env fill in anything not
+# already exported. The real environment always wins; production sets its
+# variables through systemd and has no .env file.
+load_dotenv(BASE_DIR / ".env")
 
 
 def _env_bool(name: str, default: bool) -> bool:
-    raw = os.environ.get(name)
-    if raw is None:
-        return default
-    return raw.strip().lower() in {"1", "true", "yes", "on"}
+    return parse_bool(name, os.environ.get(name), default)
 
 
 def _env_list(name: str, default: str) -> list[str]:
@@ -48,7 +52,8 @@ def _env_int(name: str, default: int, minimum: int = 1) -> int:
     return value
 
 
-DEBUG = _env_bool("DJANGO_DEBUG", True)
+# Off unless explicitly enabled, so a missing variable can never expose debug pages.
+DEBUG = _env_bool("DJANGO_DEBUG", False)
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 if not SECRET_KEY:
@@ -79,13 +84,9 @@ WSGI_APPLICATION = "config.wsgi.application"
 # The API is stateless: no models, no sessions, no database access.
 DATABASES: dict = {}
 
-CACHES = {
-    "default": {
-        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
-        "LOCATION": "weather-aware-truck-routing",
-        "TIMEOUT": 900,
-    }
-}
+# Optional REDIS_URL: one cache shared by every worker for upstream responses
+# and throttle counters. Without it each process keeps its own memory cache.
+CACHES = cache_config(os.environ.get("REDIS_URL"))
 
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "UTC"
