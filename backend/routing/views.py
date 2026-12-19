@@ -9,6 +9,7 @@ from rest_framework.views import APIView
 
 from rest_framework.throttling import ScopedRateThrottle
 
+from config.version import APP_COMMIT, APP_VERSION
 from routing.serializers import PlaceSuggestQuerySerializer, RoutePlanRequestSerializer
 from routing.services import places
 from routing.services.planner import PlanRequest, plan_routes
@@ -22,7 +23,7 @@ class HealthView(APIView):
     throttle_classes: list = []
 
     def get(self, request: Request) -> Response:
-        return success({"status": "ok"})
+        return success({"status": "ok", "version": APP_VERSION, "commit": APP_COMMIT})
 
 
 class RoutePlanView(APIView):

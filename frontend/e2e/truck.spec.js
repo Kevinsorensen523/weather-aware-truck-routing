@@ -63,3 +63,11 @@ test('the truck glides between forecast hours instead of jumping', async ({ page
   await slider.fill('0')
   await expect(page.locator('path.passed-route')).not.toHaveAttribute('d', /L/)
 })
+
+test('the header shows the deployed version from the health check', async ({ page }) => {
+  await page.route('**/api/health/', route => route.fulfill({
+    json: { success: true, data: { status: 'ok', version: '1.2.0', commit: 'abc1234' }, error: null },
+  }))
+  await page.reload()
+  await expect(page.locator('.brand .version')).toHaveText('v1.2.0 · abc1234')
+})

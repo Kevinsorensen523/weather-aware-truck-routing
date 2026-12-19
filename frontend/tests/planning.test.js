@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { forecastFrames, planTrip } from '../src/planning.js'
+import { forecastFrames, planTrip, versionLabel } from '../src/planning.js'
 import { sampleTrip } from '../src/sample.js'
 
 test('hour 0 and hour 48 combine every route and omit missing weather without hiding Low', () => {
@@ -55,4 +55,10 @@ test('DRF validation failures show the specific reason', async t => {
 test('non-JSON gateway failures give a readable retry message', async t => {
   t.mock.method(globalThis, 'fetch', async () => new Response('Bad gateway', { status: 502 }))
   await assert.rejects(planTrip(sampleTrip().input), /unavailable/)
+})
+
+test('version label shows the release and short commit', () => {
+  assert.equal(versionLabel({ version: '1.2.0', commit: 'abc1234' }), 'v1.2.0 · abc1234')
+  assert.equal(versionLabel({ version: '1.2.0', commit: 'unknown' }), 'v1.2.0')
+  assert.equal(versionLabel(null), '')
 })
