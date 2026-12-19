@@ -1,4 +1,4 @@
-import { CircleDot, Coffee, CornerUpRight, Flag, Navigation, X } from 'lucide-react'
+import { AlertTriangle, CircleDot, Coffee, CornerUpRight, Flag, Navigation, X } from 'lucide-react'
 import { colors, dateTime, driverView, levels, secondsAtHour, unknown } from './planning.js'
 
 const miles = value => Math.max(0, Math.round(value)) + ' mi'
@@ -29,14 +29,24 @@ function Checkpoint({ ahead }) {
 }
 
 /** Navigation-style summary of the selected route at the forecast hour (simulated, not GPS). */
-export default function DriverPanel({ route, hour, onClose }) {
+export default function DriverPanel({ route, hour, onClose, onPoint }) {
   const view = driverView(route, secondsAtHour(route, hour))
+  const hazard = !view.arrived && route.checkpoints.find(point =>
+    point.mile > view.mile + 0.05 && point.risk?.overall?.level >= 2)
   return <section className="driver glass" aria-label="Driver view" aria-live="polite">
     <div className="driver-head">
       <Navigation size={15} aria-hidden="true" /><b>{route.label}</b><span>+{hour}h</span>
       <button className="icon" aria-label="Stop following the truck" onClick={onClose}><X size={15} /></button>
     </div>
     <p className="driver-now"><Now view={view} /></p>
+    {hazard && <section className="hazard-ahead" aria-label="Upcoming weather risk"
+      style={{ '--hazard': colors[hazard.risk.overall.level] }}>
+      <b><AlertTriangle size={16} aria-hidden="true" />{levels[hazard.risk.overall.level]} ahead</b>
+      <span>{hazard.road || 'Checkpoint'} · {miles(hazard.mile - view.mile)} ahead</span>
+      <span>ETA {dateTime.format(new Date(hazard.eta))}</span>
+      {hazard.risk.drivers?.length > 0 && <span>Driven by {hazard.risk.drivers.join(', ')}</span>}
+      <button onClick={() => onPoint(route, hazard)}>View checkpoint</button>
+    </section>}
     {!view.arrived && <ul>
       {view.nextRoad && <Row icon={<CornerUpRight size={15} />} label="Next road">
         {view.nextRoad.road} in {miles(view.nextRoad.inMiles)}</Row>}
