@@ -305,7 +305,7 @@ Expected:
 
 | Try | Expected HTTP | `error.code` |
 |---|---|---|
-| `"origin":"Qwxzzy Nowhereville"` | 422 | `location_not_found` |
+| `"origin":"Qwxzzy Nowhereville"` | 422 | `location_not_found`, with `details.origin` |
 | Origin same as destination | 400 | `validation_error` (`non_field_errors`) |
 | `GET /api/routes/plan/` | 405 | `method_not_allowed` |
 | `GET /api/nope/` | 404 | `not_found` |
@@ -423,6 +423,20 @@ interval is never changed silently.
            "message": "This route needs 412 checkpoints at 10 mi; the limit is 300. Choose 25 mi or a shorter trip.",
            "details": {"sampling_interval_miles": ["This route needs 412 checkpoints at 10 mi; ..."],
                        "max_checkpoints": 300, "required_checkpoints": 412}}}
+```
+
+**Unknown location.** If geocoding finds nothing, the plan fails with HTTP 422
+`location_not_found`. `details.query` holds the text that was searched, and
+the field that failed (`origin` or `destination`) holds the message, so the UI
+can highlight it like any field error. Origin is checked first, so when both
+are unknown only `origin` is reported.
+
+```json
+{"success": false, "data": null,
+ "error": {"code": "location_not_found",
+           "message": "Could not find a location for 'Atlantis QQ'.",
+           "details": {"query": "Atlantis QQ",
+                       "destination": ["Could not find a location for 'Atlantis QQ'."]}}}
 ```
 
 Errors: 400 `validation_error` · 404 `not_found` · 405 `method_not_allowed` ·

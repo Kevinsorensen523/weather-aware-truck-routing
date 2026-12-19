@@ -99,6 +99,11 @@
 ### 2026-12-19 — CI2: Node 24 actions (PR #9)
 - `actions/checkout`, `actions/setup-python` and `actions/setup-node` moved to v7, which run on `node24` (checked in each release's `action.yml`). The Node 20 deprecation annotations are gone. Tested versions are unchanged: Python 3.12, Node 22.
 
+### 2026-12-19 — Location field errors (branch `feat/location-field-errors`, approved by Astra)
+- `location_not_found` (422) keeps its code, message and `details.query`, and adds the failing field: `details.origin = [message]` or `details.destination = [message]`. Origin is geocoded first, so it is reported when both are unknown.
+- The field is also added to the safe log context; location text is still never logged.
+- Tests: unknown origin and unknown destination each name only their own field. 252 passed.
+
 ## Codex (GPT-6.3 Astra) Log
 
 ### 2026-12-19 — A1 browser guide cleanup
