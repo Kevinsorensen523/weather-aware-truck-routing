@@ -25,6 +25,24 @@ test('the sample is labelled as illustrative and leads to a real trip', async ({
   await expect(page.getByRole('button', { name: 'Compare routes', exact: true })).toBeVisible()
 })
 
+test('a refresh keeps the trip on screen instead of the first screen', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'View sample trip', exact: true }).click()
+  await expect(page.locator('.card')).toHaveCount(3)
+  await page.reload()
+  await expect(page.locator('.card')).toHaveCount(3)
+  await expect(page.locator('.sample-note')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Plan a weather-aware truck trip' })).toHaveCount(0)
+})
+
+test('a new tab still opens on the first screen', async ({ page, context }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'View sample trip', exact: true }).click()
+  const fresh = await context.newPage()
+  await fresh.goto('/')
+  await expect(fresh.getByRole('heading', { name: 'Plan a weather-aware truck trip' })).toBeVisible()
+})
+
 test('a loader covers the page while it opens, then goes away', async ({ page }) => {
   const html = await (await page.request.get('/')).text()
   expect(html).toContain('id="splash"')
