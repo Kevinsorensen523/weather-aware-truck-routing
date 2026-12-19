@@ -1,85 +1,77 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { CloudSun, Focus, Minus, Pause, Play, Plus } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { Focus, Minus, Plus, X } from 'lucide-react'
 import L from 'leaflet'
 import { HeatmapLayer } from './HeatmapLayer.js'
-import { colors, dateTime, forecastFrames, levels, routeColors } from './planning.js'
-
-function popup(route, point) {
-  const box = document.createElement('div')
-  const { wind_mph, rain_in_hr, snow_in_hr } = point.weather
-  const value = (n, unit) => n == null ? 'Unavailable' : n + ' ' + unit
-  const heading = document.createElement('strong')
-  heading.textContent = route.label + ' · Mile ' + point.mile
-  box.append(heading)
-  for (const [name, description] of [
-    ['Risk', point.risk.overall?.label ?? 'Unknown'],
-    ['ETA', dateTime.format(new Date(point.eta))],
-    ['Wind', value(wind_mph, 'mph')],
-    ['Rain', value(rain_in_hr, 'in/hr')],
-    ['Snow', value(snow_in_hr, 'in/hr')],
-  ]) {
-    const row = document.createElement('div')
-    row.className = 'reading'
-    const number = document.createElement('b')
-    number.textContent = description
-    row.append(name, number)
-    box.append(row)
-  }
-  return box
-}
+import { colors, levels, routeColors, unknown } from './planning.js'
+import { Weather } from './Checkpoints.jsx'
+import Forecast from './Forecast.jsx'
 
 function fit(map, routes) {
   if (!routes.length) return map.setView([39, -97], 4)
   const narrow = map.getSize().x < 580
   map.fitBounds(routes.flatMap(route => route.geometry), {
-    paddingTopLeft: [narrow ? 38 : 72, 75], paddingBottomRight: [narrow ? 45 : 90, 138],
+    paddingTopLeft: [narrow ? 42 : 88, narrow ? 88 : 110],
+    paddingBottomRight: [narrow ? 49 : 88, narrow ? 156 : 196],
     maxZoom: 13, animate: false,
   })
 }
 
-function Forecast({ routes, heatmap }) {
-  const [hour, setHour] = useState(0)
-  const [playing, setPlaying] = useState(false)
-  const [visible, setVisible] = useState(true)
-  const frames = useMemo(() => forecastFrames(routes), [routes])
-  const time = routes[0].heatmap.hours[hour]
-
-  useEffect(() => {
-    heatmap.current.setPoints(visible ? frames[hour] : [])
-  }, [heatmap, frames, hour, visible])
-
-  useEffect(() => {
-    if (!playing) return
-    const timer = setInterval(() => setHour(value => (value + 1) % 49), 700)
-    return () => clearInterval(timer)
-  }, [playing])
-
-  return <section className="forecast floating">
-    <div className="forecast-head">
-      <CloudSun size={18} /><strong>Weather forecast</strong>
-      <output htmlFor="forecast">+{hour}h</output>
-      <span>{frames[hour].length ? dateTime.format(new Date(time)) : 'No data'}</span>
-      <button type="button" role="switch" aria-checked={visible} aria-label="Weather heatmap"
-        onClick={() => { setVisible(!visible); setPlaying(false) }}>
-        <span>Heatmap</span><i />
-      </button>
-    </div>
-    <div className="timeline">
-      <button className="play" aria-label={playing ? 'Pause forecast' : 'Play forecast'}
-        onClick={() => { setPlaying(!playing); setVisible(true) }}>
-        {playing ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}
-      </button>
-      <div>
-        <input type="range" min="0" max="48" step="1" id="forecast" aria-label="Forecast hour"
-          value={hour} style={{ '--progress': hour / 48 * 100 + '%' }}
-          onChange={e => { setHour(+e.target.value); setPlaying(false); setVisible(true) }} />
-        <div className="ticks">{[0, 12, 24, 36, 48].map(h => <span key={h}>{h}h</span>)}</div>
-      </div>
-    </div>
-  </section>
+function drawRoute(group, route, select, onPoint, names) {
+  const id = route.route_id
+  const color = routeColors[id]
+  const outline = L.polyline(route.geometry, { color: '#071625', interactive: false }).addTo(group)
+  const path = L.polyline(route.geometry, { color, dashArray: route.is_recommended ? null : '9 7' })
+    .on('click', () => select(id)).addTo(group)
+  if (route.is_recommended && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const line = path.getElement()
+    const length = line.getTotalLength()
+    line.animate([{ strokeDasharray: length, strokeDashoffset: length },
+      { strokeDasharray: length, strokeDashoffset: 0 }], { duration: 800, easing: 'ease-out' })
+  }
+  const markers = route.checkpoints.map((point, i) => {
+    const endpoint = i === 0 || i === route.checkpoints.length - 1
+    const marker = L.circleMarker([point.lat, point.lon], {
+      radius: endpoint ? 8 : 5, color: '#071424', weight: 2, fillOpacity: 1,
+      fillColor: colors[point.risk.overall?.level] ?? unknown,
+    }).on('click', () => onPoint(route, point)).addTo(group)
+    // A wider transparent hit target makes the small dots usable on touch screens.
+    const target = L.circleMarker(marker.getLatLng(), {
+      radius: L.Browser.touch ? 11 : 7, opacity: 0, fillOpacity: 0,
+    }).on('click', () => onPoint(route, point)).addTo(group)
+    if (endpoint && names) {
+      const label = document.createElement('span')
+      label.textContent = names[i ? 1 : 0]
+      target.bindTooltip(label, { permanent: true, direction: 'top', offset: [0, -12], className: 'city-name' })
+    }
+    return [marker, target]
+  }).flat()
+  return { id, path, outline, markers }
 }
 
-export default function TripMap({ routes, selected, onSelect, planId }) {
+function MapPopup({ map, focus, close }) {
+  const [box] = useState(() => document.createElement('div'))
+  const { point, route } = focus
+  useLayoutEffect(() => {
+    const instance = map.current
+    const location = L.latLng(point.lat, point.lon)
+    if (focus.center) instance.panTo(location, { animate: false })
+    const popup = L.popup({
+      autoPanPaddingTopLeft: [12, 68], autoPanPaddingBottomRight: [12, 160],
+      closeButton: false, minWidth: 230, maxWidth: 265, offset: [0, -6],
+    }).setContent(box).setLatLng(location).openOn(instance)
+    popup.on('remove', close)
+    if (focus.center) box.querySelector('button').focus({ preventScroll: true })
+    return () => { popup.off('remove', close); popup.remove() }
+  }, [map, box, focus, point, close])
+  return createPortal(<div className="point-popup">
+    <button aria-label="Close checkpoint" onClick={close}><X size={16} /></button>
+    <small>{route.label} · Checkpoint {point.index + 1}</small>
+    <Weather point={point} />
+  </div>, box)
+}
+
+export default function TripMap({ routes, selected, select, names, focus, close, onPoint, planId }) {
   const container = useRef(null)
   const map = useRef(null)
   const heatmap = useRef(null)
@@ -87,10 +79,9 @@ export default function TripMap({ routes, selected, onSelect, planId }) {
   const [tileError, setTileError] = useState(false)
   const [ready, setReady] = useState(false)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const instance = L.map(container.current, {
-      zoomControl: false, zoomSnap: 0.1, zoomDelta: 0.5, minZoom: 2,
-      renderer: L.canvas({ tolerance: L.Browser.touch ? 5 : 1 }), attributionControl: false,
+      zoomControl: false, zoomSnap: 0.1, zoomDelta: 0.5, minZoom: 2, attributionControl: false,
     }).setView([39, -97], 4)
     map.current = instance
     L.control.attribution({ prefix: false }).addTo(instance)
@@ -99,48 +90,27 @@ export default function TripMap({ routes, selected, onSelect, planId }) {
       maxZoom: 19, className: 'basemap',
     }).on('tileerror', () => setTileError(true)).on('tileload', () => setTileError(false)).addTo(instance)
     heatmap.current = new HeatmapLayer().addTo(instance)
+    // Preserve the driver's current zoom and center across viewport changes.
+    const observer = new ResizeObserver(() => instance.invalidateSize({ animate: false }))
+    observer.observe(container.current)
     setReady(true)
-    return () => instance.remove()
+    return () => { observer.disconnect(); instance.remove() }
   }, [])
 
   useEffect(() => {
     const instance = map.current
     const layers = L.layerGroup().addTo(instance)
     if (!routes.length) heatmap.current.setPoints([])
-    paths.current = routes.map(route => {
-      const id = route.route_id
-      const color = routeColors[id]
-      const outline = L.polyline(route.geometry, { color: 'white', weight: 8, interactive: false }).addTo(layers)
-      const path = L.polyline(route.geometry, { color, weight: 5, dashArray: route.is_recommended ? null : '10 6' })
-        .on('click', () => onSelect(id)).addTo(layers)
-      const markers = route.checkpoints.map((point, i) => {
-        const endpoint = i === 0 || i === route.checkpoints.length - 1
-        const marker = L.circleMarker([point.lat, point.lon], {
-          radius: endpoint ? 8 : 5, color: 'white', weight: 2, fillOpacity: 1,
-          fillColor: colors[point.risk.overall?.level] ?? '#64748b',
-        }).bindPopup(() => popup(route, point), { autoPanPaddingBottomRight: [30, 140] })
-          .on('click', () => onSelect(id)).addTo(layers)
-        if (endpoint) marker.bindTooltip(i ? 'Destination' : 'Origin', {
-          permanent: route === routes[0], direction: 'top', offset: [0, -9],
-        })
-        return marker
-      })
-      return { id, path, markers, outline }
-    })
     fit(instance, routes)
-    const observer = new ResizeObserver(() => {
-      instance.invalidateSize()
-      fit(instance, routes)
-    })
-    observer.observe(container.current)
-    return () => { observer.disconnect(); layers.remove() }
-  }, [routes, onSelect])
+    paths.current = routes.map((route, i) => drawRoute(layers, route, select, onPoint, i === 0 ? names : null))
+    return () => { layers.remove() }
+  }, [routes, names, select, onPoint])
 
   useEffect(() => {
     for (const { id, path, outline, markers } of paths.current) {
       const active = id === selected
-      path.setStyle({ weight: active ? 6 : 4, opacity: active ? 1 : 0.85 })
-      outline.setStyle({ weight: active ? 9 : 7 })
+      path.setStyle({ weight: active ? 6 : 4, opacity: active ? 1 : 0.9 })
+      outline.setStyle({ weight: active ? 9 : 6 })
       if (active) {
         outline.bringToFront()
         path.bringToFront()
@@ -149,17 +119,20 @@ export default function TripMap({ routes, selected, onSelect, planId }) {
     }
   }, [routes, selected])
 
-  return <div className="map-wrap">
-    <div ref={container} className="map" aria-label="Trip routes and weather checkpoints" />
-    <div className="legend floating">
-      {levels.map((name, i) => <span key={name}><i style={{ background: colors[i] }} />{name}</span>)}
+  return <section className="map-wrap" aria-label="Trip map">
+    <div ref={container} className="map" aria-label="Routes and weather checkpoints" />
+    <div className="legend glass">
+      {[...levels, 'Unknown'].map((name, i) => <span key={name}>
+        <i style={{ background: colors[i] ?? unknown }} />{name}
+      </span>)}
     </div>
-    <div className="controls floating">
+    <div className="controls glass">
       <button aria-label="Zoom in" onClick={() => map.current.zoomIn()}><Plus /></button>
       <button aria-label="Zoom out" onClick={() => map.current.zoomOut()}><Minus /></button>
-      <button aria-label="Fit all routes" onClick={() => fit(map.current, routes)}><Focus /></button>
+      <button aria-label="Fit all routes" onClick={() => { close(); fit(map.current, routes) }}><Focus /></button>
     </div>
     {tileError && <small className="tile-error">Some map tiles are unavailable</small>}
     {ready && routes.length > 0 && <Forecast key={planId} routes={routes} heatmap={heatmap} />}
-  </div>
+    {focus && <MapPopup map={map} focus={focus} close={close} />}
+  </section>
 }

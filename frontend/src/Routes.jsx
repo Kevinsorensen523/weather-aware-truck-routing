@@ -1,0 +1,94 @@
+import { useState } from 'react'
+import { CalendarDays, Check, ChevronRight, Clock3, Edit3, List, MapPin, Milestone, ShieldCheck, Weight } from 'lucide-react'
+import { colors, dateTime, duration, levels, riskSegments, routeColors, unknown } from './planning.js'
+import { placeLabel } from './places.js'
+import { Checkpoints } from './Checkpoints.jsx'
+
+function RiskStrip({ route, onPoint }) {
+  const [active, setActive] = useState(0)
+  const segments = riskSegments(route.checkpoints)
+  function move(event, index) {
+    const steps = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: segments.length - 1 }
+    if (!(event.key in steps)) return
+    event.preventDefault()
+    event.currentTarget.parentElement.children[steps[event.key]]?.focus()
+  }
+  return <div className="strip" role="group" aria-label={route.label + ' risks by mile. Use arrow keys to move.'}>
+    {segments.map(({ from, to, miles, level, point }, i) => {
+      const label = 'Miles ' + from + '–' + to + ' · ' + (levels[level] ?? 'Unknown')
+      return <button key={i} style={{ flexGrow: miles, '--level': colors[level] ?? unknown }}
+        tabIndex={i === active ? 0 : -1} onFocus={() => setActive(i)}
+        aria-label={label} title={label} onKeyDown={e => move(e, i)}
+        onClick={() => onPoint(route, point)} />
+    })}
+  </div>
+}
+
+function RouteCard({ route, selected, select, advisory, onPoint, openList }) {
+  const miles = route.segment_miles
+  const arrival = route.arrival_eta || route.checkpoints.at(-1).eta
+  return <article className={'card' + (selected ? ' selected' : '')} style={{ '--route': routeColors[route.route_id] }}>
+    <button className="route-button" aria-pressed={selected} onClick={() => select(route.route_id)}>
+      <span className="card-heading">
+        <span className="route-key">{route.label.slice(-1)}</span>
+        <b>{route.label}</b>
+        {route.is_recommended && <span className="badge"><Check />Recommended</span>}
+        {!route.is_travelable && <span className="badge danger">No Travel</span>}
+        <ChevronRight size={16} />
+      </span>
+      <span className="journey"><strong>{duration(route.duration_seconds)}</strong>
+        <span>{route.distance_miles.toLocaleString('en-US', { maximumFractionDigits: 1 })} mi</span>
+        {route.summary && <span title={route.summary}>via {route.summary}</span>}
+      </span>
+      {selected && <span className="arrival"><Clock3 size={13} /> Arrive {dateTime.format(new Date(arrival))}</span>}
+    </button>
+    <RiskStrip route={route} onPoint={onPoint} />
+    <div className="metrics">
+      <span>Severe <b>{miles.Severe} mi</b></span>
+      <span>High <b>{miles.High} mi</b></span>
+      <span>Avg. risk <b>{route.average_risk == null ? 'Unknown' : route.average_risk.toFixed(2)}</b></span>
+    </div>
+    {miles.Unknown > 0 && <small>{miles.Unknown} mi with unknown weather</small>}
+    {route.is_recommended && <p className="reason"><ShieldCheck size={17} />{advisory}</p>}
+    {selected && <button className="show-list" onClick={openList}>
+      <List size={16} />View {route.checkpoints.length} checkpoints<ChevronRight size={15} />
+    </button>}
+  </article>
+}
+
+function stopLabel(place) {
+  return placeLabel(place).replace(/, United States$/, '')
+}
+
+export default function Routes({ plan, input, selected, select, onPoint, edit }) {
+  const [listing, setListing] = useState(false)
+  const { routes } = plan
+  const chosen = routes.find(route => route.route_id === selected)
+  const best = routes.find(route => route.is_recommended)
+  return <>
+    <section className="trip">
+      <button className="edit" onClick={edit}><Edit3 size={14} />Edit trip</button>
+      <div className="stops">
+        <strong title={placeLabel(input.origin)}><i />{stopLabel(input.origin)}</strong>
+        <strong title={placeLabel(input.destination)}><MapPin size={17} />{stopLabel(input.destination)}</strong>
+      </div>
+      <div className="params">
+        <span title="Local departure"><CalendarDays />{new Date(input.departure).toLocaleString('en-US',
+          { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
+        <span title="Load weight"><Weight />{Number(input.load).toLocaleString('en-US')} lb</span>
+        <span title="Sampling interval"><Milestone />{input.interval} mi</span>
+      </div>
+    </section>
+    <section className="options">
+      <div className="heading"><h2>Route options <span>{routes.length}</span></h2>
+        <span className="caption">Risk at arrival</span>
+      </div>
+      {!best && <p role="alert">{plan.advisory}</p>}
+      {routes.map(route => <RouteCard key={route.route_id} route={route}
+        selected={route.route_id === selected} select={select} onPoint={onPoint}
+        advisory={plan.advisory} openList={() => setListing(true)} />)}
+      {routes.length < 3 && <small>Only {routes.length} {routes.length === 1 ? 'route was' : 'routes were'} available.</small>}
+      {listing && chosen && <Checkpoints route={chosen} close={() => setListing(false)} onPoint={onPoint} />}
+    </section>
+  </>
+}

@@ -24,8 +24,10 @@ POST /api/routes/plan/
 
 | Path | Purpose |
 |---|---|
-| `frontend/src/main.jsx` | Trip form, API state, risk guide and route comparison |
-| `frontend/src/TripMap.jsx` | Leaflet routes, checkpoints, navigation and forecast controls |
+| `frontend/src/main.jsx` | Planner state, theme and risk guide |
+| `frontend/src/TripForm.jsx`, `PlaceField.jsx`, `places.js` | Trip inputs and US place suggestions |
+| `frontend/src/Routes.jsx`, `Checkpoints.jsx` | Route comparison, risk strips and accessible arrival forecasts |
+| `frontend/src/TripMap.jsx`, `Forecast.jsx` | Leaflet routes, checkpoints, navigation and forecast controls |
 | `frontend/src/HeatmapLayer.js` | Canvas overlay with reusable risk gradients |
 | `frontend/src/planning.js` | Request mapping and hourly forecast preparation |
 | `frontend/src/sample.js` | Illustrative trip for repeatable UI checks |
@@ -286,11 +288,22 @@ Expected:
    a local ETA, 50 mph wind, 0.27 in/hr rain and 0 in/hr snow.
 3. Move the forecast from 0h to 48h. The colored overlay changes.
    Checkpoint dots, popups and rankings still describe the original arrival times.
-4. Choose a future local departure and click **Compare routes**.
+4. Select **Edit trip** or **New trip**. Type at least three letters in either
+   location field. Use the arrow keys and Enter to select a US suggestion,
+   or press Escape and submit free text. A selected place sends its full
+   coordinates. Editing the label clears the selection.
+   Choose a local departure within the next seven days and click **Compare routes**.
    The app converts local time to UTC. Check all available cards and the
    recommendation explanation. OSRM may provide fewer than three alternatives.
 5. Submit identical locations. Expect a validation message and no old recommendation.
    Choose **Load sample** to restore the example.
+
+For keyboard navigation, select a route and open its checkpoint list. Each
+entry shows the arrival forecast, condition levels and risk drivers. Use
+the arrow keys on a route’s risk strip and press Enter to inspect a segment.
+Resizing the window preserves the map view. **Fit all routes** restores the full
+trip. The forecast can play at 1×, 2× or 4×. Missing readings appear as Unknown
+and missing forecast cells are left off the heatmap.
 
 The map and its `HeatmapLayer` live in React refs. The client transposes the
 point-by-hour risk matrix once per plan. Slider movement schedules a canvas redraw

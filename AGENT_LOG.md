@@ -107,3 +107,11 @@ cases. No duplicate backend tests, new models or backend edits were needed.
 - OpenAI Codex implemented and tested the frontend, pushed commit
   [`6a13060`](https://github.com/Kevinsorensen523/weather-aware-truck-routing/commit/6a130600a9efcbeb47041fbda288235323817532)
   and opened PR #2 on the repository owner's behalf.
+
+### 2026-12-19 — A7 route planner redesign
+
+- Reworked the frontend around a dark map with an optional light theme, a mobile trip panel, a recommendation card, distance-based risk strips and playback controls. Updated the UI sections of the README.
+- Addressed C5 map resizing, keyboard access, weather drivers, Unknown legend, departure bounds and heatmap scaling. Retained the 90-second client timeout. The initial illustrative trip carries a Sample data label.
+- Integrated the US suggestions endpoint from PR #6. Confirmed full-precision coordinates and free text together on a live Chicago to St. Louis request. The plan contract is unchanged.
+- Verification passed for 11 client tests and the production build. Chrome checked 320–1440 px layouts, mobile touch, keyboard navigation, stale responses, 429 cooldown and resize behavior. A local 147-frame run covered all 49 hours at about 60 fps with the same map, canvas and path.
+- A1–A5 remain separate follow-ups. The PDF from the first UI release predates this layout.
