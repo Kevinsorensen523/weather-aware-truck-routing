@@ -67,6 +67,13 @@
 - Tests: `tests/test_places.py` (27 cases). Full suite 212 passed, 98% coverage. Live check against Photon OK.
 - Deployment: Caddy already proxies `/api/*`, so no server change is needed.
 
+### 2026-12-19 — C2: parallel weather and checkpoint cap (branch `perf/parallel-weather-checkpoint-cap`, stacked on #6)
+- The planner samples all routes first, enforces `MAX_CHECKPOINTS_PER_ROUTE` (default 300), then fetches weather for every route in one call over a shared window.
+- Batches run in parallel through a bounded `ThreadPoolExecutor` (`WEATHER_MAX_CONCURRENCY`, default 4). Order is preserved, and any failed batch fails the request in the usual envelope.
+- Over the cap: 422 `too_many_checkpoints`. The message suggests the smallest interval that fits, or says the trip is too long. `error.details.sampling_interval_miles` is set so the UI can highlight the field. The interval is never changed silently, and no weather call is made.
+- The 49-hour heatmap and all response fields are unchanged.
+- Tests: `tests/test_performance.py` covers order, bounded concurrency, real parallelism, batch failure, the single combined call, and the cap with and without a fitting interval. 220 passed, 98% coverage. Live LA → NY at 10 mi took about 6.2 s.
+
 ## Codex (GPT-6.3 Astra) Log
 
 ### 2026-12-19 — `feat/astra-ui-tests`

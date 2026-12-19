@@ -50,6 +50,11 @@ class NoRouteFound(ServiceError):
     code = "no_route_found"
 
 
+class TooManyCheckpoints(ServiceError):
+    status_code = status.HTTP_422_UNPROCESSABLE_ENTITY
+    code = "too_many_checkpoints"
+
+
 def error_body(code: str, message: str, details: Optional[Any] = None) -> dict[str, Any]:
     return {
         "success": False,
