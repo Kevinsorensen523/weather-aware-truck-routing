@@ -175,15 +175,17 @@ Expected:
 
 ```
 tests/test_api.py .........................................              [ 14%]
-tests/test_env.py ......................                                 [ 22%]
-tests/test_geo_utils.py ...................                              [ 29%]
-tests/test_performance.py ........                                       [ 31%]
-tests/test_places.py ...........................                         [ 41%]
-tests/test_risk_engine.py .............................................. [ 57%]
-tests/test_services.py ......................................            [ 90%]
-tests/test_timeline_departures_alerts.py ..........................      [100%]
+tests/test_env.py ......................                                 [ 21%]
+tests/test_geo_utils.py ...................                              [ 28%]
+tests/test_performance.py ........                                       [ 30%]
+tests/test_places.py ...........................                         [ 40%]
+tests/test_risk_engine.py .............................................. [ 56%]
+tests/test_services.py ......................................            [ 87%]
+tests/test_storm_replay.py ....                                          [ 89%]
+tests/test_timeline_departures_alerts.py ..........................      [ 98%]
+tests/test_version.py .....                                              [100%]
 
-============================= 282 passed in 0.92s ==============================
+============================= 291 passed in 1.01s ==============================
 ```
 
 Tests run with `DJANGO_DEBUG=false` and a fixed test-only secret key, set in
@@ -195,7 +197,7 @@ Coverage:
 pytest --cov=routing --cov-report=term-missing
 ```
 
-Expected: `TOTAL ... 98%`.
+Expected: `TOTAL ... 96%`.
 
 The suite covers:
 
@@ -204,11 +206,21 @@ The suite covers:
 | `test_risk_engine.py` | Every threshold and boundary for wind, rain and snow. Strict load cutoffs (30,000 vs 30,000.5 lb, 40,000 vs 40,000.5 lb). Overall risk is the highest condition. Segment-mile aggregation. Average risk. Each ranking criterion, including the case where average risk and Moderate miles disagree and the duration tie-break. Eligibility. The deciding criterion. |
 | `test_geo_utils.py` | Haversine distance (NYC→LA ≈ 2,445 mi). Checkpoints at 10, 25 and 50 mi, including origin and destination. Interpolation. ETA. |
 | `test_timeline_departures_alerts.py` | ETAs from per-road speeds, 65 mph truck cap, 30-min break after 8 h and 10-h rest after 11 h of driving, road grouping, departure-time advice (earliest strictly safer time wins), NWS alerts (mile ranges, shared points fetched once, 404 outside coverage, outage reported as `unavailable`), and the new plan response fields. |
+| `test_storm_replay.py` | The rules on real data: the 2026-03-12 wind storm on I-80 in Wyoming (route and archived forecast in `fixtures/storm_2026_03_12.json`). Arlington and Elk Mountain (miles 75–100) are Severe from 45–54 mph sustained wind with 78 mph gusts. A 35,000 lb load turns those miles into No Travel and leaves no recommendation. Leaving 3 h later meets 55 mph or more (No Travel). The advice is to leave 12 h later. |
+| `test_version.py` | The version file and the commit read from `.git` or `APP_COMMIT`. |
 | `test_api.py` | Envelope and response shape, including `average_risk` and the advisory reason. A heavy load in high wind gives No Travel and the other route is recommended. A light load in the same wind gives Severe. All routes blocked gives no recommendation. Heatmap covers 0–48 h. Validation errors. 404, 422, 502 and 504 mapping. Caching. Throttle key cannot be spoofed. |
 | `test_services.py` | Parsing for Nominatim, OSRM and Open-Meteo. Batching. Null handling. Timeout and connection errors. Every advisory sentence. Log fingerprints and coordinate comparison. |
 | `test_places.py` | Autocomplete: US filtering, de-duplication, ranking, caching, validation and throttling. |
 | `test_performance.py` | Parallel weather batches (order, bounded concurrency, failure) and the checkpoint cap. |
 | `test_env.py` | DEBUG off by default, strict booleans, `REDIS_URL` cache selection, `.env` loading. |
+
+**Why live plans usually read Low.** The bands use sustained wind, not gusts.
+Even on the exposed stretch of I-80 near Arlington, WY, the archived hourly
+forecast reached 45 mph in about 22 hours over 13 months. The storm replay is how the
+High, Severe and No Travel paths are tested on real weather. Every request
+the planner sends must match a recorded one; if the sampling or timing model
+changes, re-record with `DJANGO_DEBUG=true python tests/fixtures/record_storm_replay.py`
+(needs internet).
 
 To run one group, for example: `pytest tests/test_risk_engine.py -k LoadOverride -v`.
 
