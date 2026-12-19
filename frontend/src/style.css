@@ -439,3 +439,5 @@ label.check small { display: block; color: var(--muted); font-weight: 450; font-
 .rules-check ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px }
 .rules-check li { display: grid; grid-template-columns: 18px 1fr; gap: 2px 6px; font-size: 13px }
 .rules-check li small { grid-column: 2; color: var(--muted) }
+
+.manual-link { display: block; width: 100%; margin: 8px 0; padding: 7px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--field); color: var(--text); font-size: 12px }

@@ -394,3 +394,33 @@ test('Copy link shares the current trip settings', async ({ page }) => {
   expect(url.searchParams.get('rest_breaks')).toBe('true')
   expect(new Date(url.searchParams.get('departure')).toISOString()).toBeTruthy()
 })
+
+test('a refresh after a share link restores the trip without planning again', async ({ page }) => {
+  let requests = 0
+  await page.route(planUrl, route => { requests++; return route.fulfill({ json: { success: true, data: sample() } }) })
+  const params = new URLSearchParams({ origin: 'Denver', destination: 'Kansas City',
+    departure: new Date(Date.now() + 2 * 3600e3).toISOString(), load: '28000', interval: '50', rest_breaks: 'true' })
+  await page.goto('/?' + params)
+  await expect(page.locator('.card')).toHaveCount(3)
+  await expect.poll(() => new URL(page.url()).search).toBe('')
+  await page.reload()
+  await expect(page.locator('.card')).toHaveCount(3)
+  expect(requests).toBe(1)
+})
+
+test('Copy link shows the link to copy by hand when the clipboard is unavailable', async ({ page }) => {
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
+  await page.reload()
+  await button(page, 'Copy link').click()
+  const field = page.getByRole('textbox', { name: 'Copy this link' })
+  await expect(field).toHaveValue(/origin=Denver/)
+  expect(errors).toEqual([])
+})
+
+test('the departure picker asks for minutes, not seconds', async ({ page }) => {
+  await button(page, 'Edit trip').click()
+  await expect(page.locator('input[type=datetime-local]')).not.toHaveAttribute('step', '0.001')
+})
+

@@ -52,7 +52,7 @@ export default function TripForm({ initial, onSubmit, onClose, error }) {
       </div>
       <label>Departure
         <span className="field">
-          <input type="datetime-local" step="0.001" {...validation('departure', 'Departure')} value={input.departure} {...bounds}
+          <input type="datetime-local" {...validation('departure', 'Departure')} value={input.departure} {...bounds}
             required onChange={e => update('departure', e.target.value)} />
         </span>
         {message('departure')}
