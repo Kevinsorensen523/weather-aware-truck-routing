@@ -412,3 +412,14 @@ label.check small { display: block; color: var(--muted); font-weight: 450; font-
 /* Quick picks shown before typing */
 .suggest-group { display: block; padding: 8px 12px 3px; color: var(--muted); font-size: 11px; font-weight: 600;
   text-transform: uppercase; letter-spacing: .04em }
+
+.route-comparison { margin: 12px 0; border: 1px solid #34445b; border-radius: 12px; overflow: hidden; }
+.route-comparison summary { cursor: pointer; padding: 12px; font-weight: 600; }
+.comparison-scroll { overflow-x: auto; padding: 0 12px; }
+.route-comparison table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.route-comparison caption { text-align: left; padding: 8px 0; color: #b7c5d9; }
+.route-comparison th, .route-comparison td { padding: 9px 6px; text-align: left; border-bottom: 1px solid #34445b; white-space: nowrap; }
+.route-comparison th { font-weight: 500; }
+.route-comparison small { display: block; color: #65e2b9; margin-top: 6px; }
+.route-comparison button { padding: 6px; border: 1px solid #50637e; border-radius: 6px; }
+.route-comparison button[aria-pressed="true"] { outline: 2px solid #65e2b9; outline-offset: 2px; }

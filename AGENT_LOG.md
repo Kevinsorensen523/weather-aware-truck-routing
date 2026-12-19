@@ -248,3 +248,10 @@ cases. No duplicate backend tests, new models or backend edits were needed.
 - Updated the frontend planner to route HTTP 422 `location_not_found` through the field validation flow. PR #18 supplies `details.origin` or `details.destination`. Responses with only `details.query` retain a form-level message.
 - Added a client fallback test and a Chromium scenario for two unknown stops, error focus, screen reader descriptions, preserved input and correction. Updated the README browser checklist.
 - Verified 14 unit tests, 8 Playwright tests and the production build on `fix/highlight-unknown-locations` from `07d40bf`. No backend or API changes.
+
+### 2026-12-19 — Route comparison
+
+- Added a collapsible comparison table with travel time, distance, No Travel, Severe, High, average risk and unknown-weather miles. Selecting a table column selects that route on the map.
+- Kept recommendation ownership in the API with its existing advisory. Unknown average risk remains explicit.
+- Added a mocked browser regression for route selection, metric coverage and mobile overflow.
+- Verification passed with 33 unit tests, 25 mocked Playwright tests and the production build. Added the approved three-route requirements and proposed backend failure contract in docs/three-route-handoff.md for Claude.

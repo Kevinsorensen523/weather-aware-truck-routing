@@ -20,7 +20,7 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/**', route => route.abort())
   await page.goto('/')
   await page.getByRole('button', { name: 'View sample trip', exact: true }).click()
-  await expect(page.getByText('Recommended', { exact: true })).toBeVisible()
+  await expect(page.locator('.card').getByText('Recommended', { exact: true })).toBeVisible()
 })
 
 test('keyboard access to checkpoint forecasts and the risk strip', async ({ page }) => {
@@ -65,7 +65,7 @@ test('scrubbing keeps the same map, route and arrival forecast', async ({ page }
   await page.getByRole('switch').click()
   await expect(page.getByRole('switch')).not.toBeChecked()
   expect(await page.evaluate(() => window.original.every(element => element.isConnected))).toBe(true)
-  await expect(page.getByText('Recommended', { exact: true })).toBeVisible()
+  await expect(page.locator('.card').getByText('Recommended', { exact: true })).toBeVisible()
 })
 
 test('zoom and center survive a viewport resize', async ({ page }) => {
@@ -148,13 +148,13 @@ test('no stale recommendation on upstream error, empty results or No Travel', as
   // A 502 is temporary: no form, no stale recommendation, and a retry with the same trip.
   await expect(page.getByText('Service temporarily unavailable')).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(page.getByText('Recommended', { exact: true })).toHaveCount(0)
+  await expect(page.locator('.card').getByText('Recommended', { exact: true })).toHaveCount(0)
   await button(page, 'Try again').click()
   await expect(page.getByText('No routes found')).toBeVisible()
   await button(page, 'Edit trip').click()
   await button(page, 'Compare routes').click()
   await expect(page.getByText(blocked.advisory)).toBeVisible()
-  await expect(page.getByText('Recommended', { exact: true })).toHaveCount(0)
+  await expect(page.locator('.card').getByText('Recommended', { exact: true })).toHaveCount(0)
 })
 
 test.describe('phone layout', () => {
@@ -225,7 +225,7 @@ test('an upstream outage keeps the trip and recovers with Try again', async ({ p
   await expect(button(page, 'View sample trip')).toBeVisible()
   await expect(panel).toBeFocused()
   await button(page, 'Try again').click()
-  await expect(page.getByText('Recommended', { exact: true })).toBeVisible()
+  await expect(page.locator('.card').getByText('Recommended', { exact: true })).toBeVisible()
   expect(sent).toHaveLength(2)
   expect(sent[1]).toEqual(sent[0])
 })
@@ -237,7 +237,7 @@ test('View sample trip leaves the outage state', async ({ page }) => {
   await button(page, 'Compare routes').click()
   await button(page, 'View sample trip').click()
   await expect(page.locator('.outage')).toHaveCount(0)
-  await expect(page.getByText('Recommended', { exact: true })).toBeVisible()
+  await expect(page.locator('.card').getByText('Recommended', { exact: true })).toBeVisible()
 })
 
 test('gusts appear in the checkpoint forecast as supplementary information', async ({ page }) => {
