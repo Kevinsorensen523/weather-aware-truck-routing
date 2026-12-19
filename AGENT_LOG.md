@@ -134,6 +134,7 @@ cases. No duplicate backend tests, new models or backend edits were needed.
 ### 2026-12-19 — A7 route planner redesign
 
 - Reworked the frontend around a dark map with an optional light theme, a mobile trip panel, a recommendation card, distance-based risk strips and playback controls. Updated the UI sections of the README.
+- A2 — Added a No weather data badge for travelable routes with a null average. Zero remains a valid risk score and No Travel has a separate badge.
 - Addressed C5 map resizing, keyboard access, weather drivers, Unknown legend, departure bounds and heatmap scaling. Retained the 90-second client timeout. The initial illustrative trip carries a Sample data label.
 - Integrated the US suggestions endpoint from PR #6. Confirmed full-precision coordinates and free text together on a live Chicago to St. Louis request. The plan contract is unchanged.
 - Verification passed for 11 client tests and the production build. Chrome checked 320–1440 px layouts, mobile touch, keyboard navigation, stale responses, 429 cooldown and resize behavior. A local 147-frame run covered all 49 hours at about 60 fps with the same map, canvas and path.
