@@ -328,7 +328,10 @@ Expected:
    The app converts local time to UTC. Check all available cards and the
    recommendation explanation. OSRM may provide fewer than three alternatives.
 5. Submit identical locations. Expect a validation message and no old recommendation.
-   Choose **Load sample** to restore the example.
+6. Enter two different unknown locations as free text. Submit the trip and
+   check that only Origin receives focus and an error. Correct Origin and
+   submit again. Destination should now receive focus and its own error.
+   Close the form and choose **Load sample** to restore the example.
 
 For keyboard navigation, select a route and open its checkpoint list. Each
 entry shows the arrival forecast, condition levels and risk drivers. Use

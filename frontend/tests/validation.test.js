@@ -28,3 +28,17 @@ test('422 maps to the interval control without leaking numeric metadata or retry
   assert.equal(input.interval, 10)
   assert.equal(request.mock.callCount(), 1)
 })
+
+test('a legacy location miss keeps the form message without guessing a field from query', async t => {
+  const { input } = sampleTrip()
+  const message = 'Could not find that location.'
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    success: false, error: { code: 'location_not_found', message, details: { query: input.origin } },
+  }, { status: 422 }))
+  await assert.rejects(planTrip(input), error => {
+    assert.ok(error instanceof PlanValidationError)
+    assert.deepEqual(error.fields, {})
+    assert.equal(error.general, message)
+    return true
+  })
+})

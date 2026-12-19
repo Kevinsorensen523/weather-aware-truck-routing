@@ -165,3 +165,39 @@ test.describe('phone layout', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   })
 })
+
+test('unknown stops focus one field at a time and preserve the rest of the trip', async ({ page }) => {
+  const origin = field(page, 'Origin')
+  const destination = field(page, 'Destination')
+  await page.route(planUrl, route => {
+    const trip = route.request().postDataJSON()
+    const key = trip.origin === 'Unknown origin' ? 'origin' : 'destination'
+    const query = trip[key]
+    const message = "Could not find a location for '" + query + "'."
+    return route.fulfill({ status: 422, json: {
+      success: false, data: null,
+      error: { code: 'location_not_found', message, details: { query, [key]: [message] } },
+    } })
+  })
+
+  await button(page, 'Edit trip').click()
+  await origin.fill('Unknown origin')
+  await destination.fill('Unknown destination')
+  await button(page, 'Compare routes').click()
+  await expect(origin).toBeFocused()
+  await expect(origin).toHaveAttribute('aria-invalid', 'true')
+  await expect(origin).toHaveAccessibleDescription("Origin: Could not find a location for 'Unknown origin'.")
+  await expect(destination).toHaveAttribute('aria-invalid', 'false')
+  await expect(destination).toHaveValue('Unknown destination')
+
+  await origin.fill('Denver, CO')
+  await expect(origin).toHaveAttribute('aria-invalid', 'false')
+  await button(page, 'Compare routes').click()
+  await expect(destination).toBeFocused()
+  await expect(destination).toHaveAttribute('aria-invalid', 'true')
+  await expect(destination).toHaveAccessibleDescription("Destination: Could not find a location for 'Unknown destination'.")
+  await expect(origin).toHaveValue('Denver, CO')
+  await expect(origin).toHaveAttribute('aria-invalid', 'false')
+  await destination.fill('Kansas City, MO')
+  await expect(destination).not.toHaveAttribute('aria-describedby')
+})
