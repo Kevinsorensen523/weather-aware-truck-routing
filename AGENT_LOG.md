@@ -150,3 +150,9 @@ cases. No duplicate backend tests, new models or backend edits were needed.
 
 - Added a Playwright configuration, seven Chromium scenarios, an npm script, and browser verification in the existing frontend CI job. External traffic is mocked. No new API fields are required.
 - The English guide in Downloads is now `Skyhaul-User-Testing-A7.pdf`. It includes desktop and mobile screenshots, 15 numbered user checks and expected results. Kept the previous PDF for the older deployment.
+
+### 2026-12-19 — Location lookup errors
+
+- Updated the frontend planner to route HTTP 422 `location_not_found` through the field validation flow. PR #18 supplies `details.origin` or `details.destination`. Responses with only `details.query` retain a form-level message.
+- Added a client fallback test and a Chromium scenario for two unknown stops, error focus, screen reader descriptions, preserved input and correction. Updated the README browser checklist.
+- Verified 14 unit tests, 8 Playwright tests and the production build on `fix/highlight-unknown-locations` from `07d40bf`. No backend or API changes.
