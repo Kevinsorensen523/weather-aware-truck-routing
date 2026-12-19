@@ -157,6 +157,12 @@
 - Live check (Denver→Kansas City, Chicago→Seattle): checkpoint ETAs within 30 min of the forecast hour used, 6 HOS stops on the 2,183-mi route, live High Wind Warning and Winter Storm Watch/Warning returned, departure advice +6 h on a Moderate-risk day.
 - Tests: backend 282 passed; frontend 27 unit and 17 E2E tests passed; build OK.
 
+### 2026-12-19 — Map time sync and visible version (branch `fix/map-time-sync`)
+- Kevin asked why the risk strip near Cheyenne was still yellow while the +3 h heatmap there was purple. Both were right: dots and strip show risk when the truck passes (3 PM, Moderate), the glow shows every point at the selected hour (6 PM, No Travel), when the truck is 180 mi further. The road behind the truck is now greyed and the forecast caption explains both layers; checkpoint dots moved to their own pane to stay on top.
+- Only one route for Cheyenne → Rock Springs is expected: I-80 is the only sensible road, and OSRM returns alternatives only when a reasonable one exists.
+- Version: `backend/VERSION` (1.2.0) plus the deployed commit (read from `.git`, or `APP_COMMIT`) in `/api/health/` and the header, e.g. `v1.2.0 · 2852b6c`. README section 7 lists the releases.
+- Tests: backend 287 passed; frontend 28 unit and 18 E2E tests passed; build OK.
+
 ## Codex (GPT-6.3 Astra) Log
 
 ### 2026-12-19 — A1 browser guide cleanup

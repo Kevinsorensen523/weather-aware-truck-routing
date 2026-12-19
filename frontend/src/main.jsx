@@ -6,6 +6,7 @@ import './style.css'
 import TripMap from './TripMap.jsx'
 import TripForm from './TripForm.jsx'
 import Routes from './Routes.jsx'
+import AppVersion from './AppVersion.jsx'
 import { colors, levels, planTrip, PlanServiceError, PlanValidationError } from './planning.js'
 import { stopName } from './places.js'
 import { sampleTrip } from './sample.js'
@@ -126,7 +127,7 @@ function App() {
 
   return <div className="app" data-theme={light ? 'light' : 'dark'}>
     <header>
-      <div className="brand"><img src={logo} alt="" />Skyhaul</div>
+      <div className="brand"><img src={logo} alt="" />Skyhaul<AppVersion /></div>
       <h1><Route size={17} />Route planner</h1>
       <nav>
         <button className={plan.sample ? 'demo' : ''} onClick={loadSample}>

@@ -232,3 +232,9 @@ export const clock = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute:
 export function hoursLabel(hours) {
   return duration(hours * 3600)
 }
+
+export function versionLabel(info) {
+  if (!info?.version) return ''
+  const commit = info.commit && info.commit !== 'unknown' ? ' · ' + info.commit : ''
+  return 'v' + info.version + commit
+}

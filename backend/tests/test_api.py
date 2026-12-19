@@ -47,7 +47,11 @@ class TestHealth:
     def test_health(self, client):
         res = client.get("/api/health/")
         assert res.status_code == 200
-        assert res.json() == {"success": True, "data": {"status": "ok"}, "error": None}
+        body = res.json()
+        assert body["success"] is True and body["error"] is None
+        assert body["data"]["status"] == "ok"
+        assert re.match(r"^\d+\.\d+\.\d+$", body["data"]["version"])
+        assert body["data"]["commit"]
 
 
 class TestErrorEnvelope:

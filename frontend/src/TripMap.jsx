@@ -32,12 +32,12 @@ function drawRoute(group, route, select, onPoint, names) {
   const markers = route.checkpoints.map((point, i) => {
     const endpoint = i === 0 || i === route.checkpoints.length - 1
     const marker = L.circleMarker([point.lat, point.lon], {
-      radius: endpoint ? 8 : 5, color: '#071424', weight: 2, fillOpacity: 1,
+      pane: 'points', radius: endpoint ? 8 : 5, color: '#071424', weight: 2, fillOpacity: 1,
       fillColor: colors[point.risk.overall?.level] ?? unknown,
     }).on('click', () => onPoint(route, point)).addTo(group)
     // A wider transparent hit target makes the small dots usable on touch screens.
     const target = L.circleMarker(marker.getLatLng(), {
-      radius: L.Browser.touch ? 11 : 7, opacity: 0, fillOpacity: 0,
+      pane: 'points', radius: L.Browser.touch ? 11 : 7, opacity: 0, fillOpacity: 0,
     }).on('click', () => onPoint(route, point)).addTo(group)
     if (endpoint && names) {
       const label = document.createElement('span')
@@ -115,12 +115,15 @@ export default function TripMap({ routes, selected, select, names, focus, close,
   const [hour, setHour] = useState(0)
   const truck = useRef(null)
   const shown = useRef({ routeId: null, seconds: 0 })
+  const passed = useRef(null)
 
   useLayoutEffect(() => {
     const instance = L.map(container.current, {
       zoomControl: false, zoomSnap: 0.1, zoomDelta: 0.5, minZoom: 2, attributionControl: false,
     }).setView([39, -97], 4)
     map.current = instance
+    // Checkpoint dots sit above every route line, including the grey driven part.
+    instance.createPane('points').style.zIndex = 450
     L.control.attribution({ prefix: false }).addTo(instance)
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
@@ -128,6 +131,9 @@ export default function TripMap({ routes, selected, select, names, focus, close,
     }).on('tileerror', () => setTileError(true)).on('tileload', () => setTileError(false)).addTo(instance)
     heatmap.current = new HeatmapLayer().addTo(instance)
     truck.current = truckMarker()
+    // The road already behind the truck: its arrival risk is history at the selected hour.
+    passed.current = L.polyline([], { color: '#5b6b80', weight: 7, opacity: 0.9, interactive: false,
+      className: 'passed-route' })
     // Preserve the driver's current zoom and center across viewport changes.
     const observer = new ResizeObserver(() => instance.invalidateSize({ animate: false }))
     observer.observe(container.current)
@@ -183,7 +189,7 @@ export default function TripMap({ routes, selected, select, names, focus, close,
   useEffect(() => {
     const marker = truck.current
     const route = routes.find(r => r.route_id === selected) ?? routes[0]
-    if (!route?.geometry?.length) { marker.remove(); return }
+    if (!route?.geometry?.length) { marker.remove(); passed.current.remove(); return }
     const knots = tripKnots(route)
     const target = secondsAtHour(route, hour)
     const from = shown.current.routeId === route.route_id ? shown.current.seconds : target
@@ -192,6 +198,8 @@ export default function TripMap({ routes, selected, select, names, focus, close,
       const state = truckAt(route, seconds, knots)
       const spot = positionAlong(route.geometry, state.fraction)
       marker.setLatLng([spot.lat, spot.lon]).addTo(map.current)
+      passed.current.setLatLngs(state.fraction > 0 ? sliceAlong(route.geometry, 0, state.fraction) : [])
+        .addTo(map.current)
       marker.getElement()?.classList.toggle('westbound', spot.westbound)
       shown.current = { routeId: route.route_id, seconds }
       return state
