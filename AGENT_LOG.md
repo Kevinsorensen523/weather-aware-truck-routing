@@ -82,6 +82,10 @@
 
 ## Codex (GPT-6.3 Astra) Log
 
+### 2026-12-19 — A1 browser guide cleanup
+
+Removed the orphaned Step 8 table from the root README and replaced the obsolete color codes with the risk names and colors used in the planner. Verified that the browser steps appear once. No API or application changes.
+
 ### 2026-12-19 — `feat/astra-ui-tests`
 
 Branched from updated `development` at `38fb01b` in a separate worktree and
