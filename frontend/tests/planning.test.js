@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { forecastFrames, planTrip, versionLabel } from '../src/planning.js'
+import { buildTripLink, parseTripLink } from '../src/tripLink.js'
 import { sampleTrip } from '../src/sample.js'
 
 test('hour 0 and hour 48 combine every route and omit missing weather without hiding Low', () => {
@@ -12,6 +13,44 @@ test('hour 0 and hour 48 combine every route and omit missing weather without hi
   assert.deepEqual(frames[0].map(p => p.level), [0, 4])
   assert.deepEqual(frames[1], [])
   assert.deepEqual(frames[48].map(p => p.level), [1, 3])
+})
+
+test('share links round trip full precision places and every trip setting', () => {
+  const input = { origin: { label: 'A & B, City', lat: 39.1234567890123, lon: -104.9876543210987 },
+    destination: 'City / Station? #1', departure: '2026-08-01T12:30:45.123', load: '28000.5', interval: 25, restBreaks: false }
+  const link = buildTripLink(input, 'https://skyhaul.example/trip')
+  const parsed = parseTripLink(link, new Date('2026-07-31T00:00:00Z'))
+  assert.deepEqual(parsed.errors, {})
+  assert.equal(parsed.input.origin.lat, input.origin.lat)
+  assert.equal(parsed.input.origin.lon, input.origin.lon)
+  assert.equal(parsed.input.destination, input.destination)
+  assert.equal(new Date(parsed.input.departure).toISOString(), new Date(input.departure).toISOString())
+  assert.equal(parsed.input.load, input.load)
+  assert.equal(parsed.input.interval, input.interval)
+  assert.equal(parsed.input.restBreaks, false)
+})
+
+test('share link parsing ignores unknown parameters and decodes encoded values', () => {
+  const parsed = parseTripLink('?origin=New+York+%26+Newark&destination=Rue+de+%C3%89cole&departure=2026-08-01T12%3A30%3A00.000Z&load=10&interval=50&rest_breaks=true&extra=nope',
+    new Date('2026-07-31T00:00:00Z'))
+  assert.deepEqual(parsed.errors, {})
+  assert.equal(parsed.input.origin, 'New York & Newark')
+  assert.equal(parsed.input.destination, 'Rue de École')
+  assert.equal(parsed.input.load, '10')
+})
+
+test('share links report missing and malformed values and preserve past departure validation', () => {
+  const parsed = parseTripLink('?origin=A&destination=B&departure=2025-01-01T00%3A00%3A00Z&load=NaN&interval=not-a-number&rest_breaks=yes',
+    new Date('2026-01-01T00:00:00Z'))
+  assert.equal(parsed.errors.departure, 'Departure: Choose a future time.')
+  assert.match(parsed.errors.load, /Load weight:/)
+  assert.match(parsed.errors.interval, /Sampling interval:/)
+  assert.match(parsed.errors.restBreaks, /rest breaks/i)
+  assert.equal(parsed.input.origin, 'A')
+  const missing = parseTripLink('?origin=A', new Date('2026-01-01T00:00:00Z'))
+  assert.ok(missing.errors.destination)
+  assert.ok(missing.errors.departure)
+  assert.ok(missing.errors.load)
 })
 
 test('the demo can show three routes and all 49 frames without external services', () => {

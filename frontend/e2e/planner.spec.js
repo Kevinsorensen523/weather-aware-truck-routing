@@ -351,3 +351,46 @@ test('rest stops can be turned off for a trip', async ({ page }) => {
   await expect.poll(() => body?.rest_breaks).toBe(false)
   await expect(page.getByText('No rest stops')).toBeVisible()
 })
+
+test('a valid share link fills the trip and plans it once', async ({ page }) => {
+  const sent = []
+  await page.route(planUrl, route => {
+    sent.push(route.request().postDataJSON())
+    return route.fulfill({ json: { success: true, data: sample() } })
+  })
+  const params = new URLSearchParams({ origin: 'New York & Newark', destination: 'Rue de École',
+    departure: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(), load: '28000', interval: '50', rest_breaks: 'false' })
+  await page.goto('/?' + params)
+  await expect(page.locator('.card')).toHaveCount(3)
+  expect(sent).toHaveLength(1)
+  expect(sent[0]).toMatchObject({ origin: 'New York & Newark', destination: 'Rue de École', load_weight_lb: 28000,
+    sampling_interval_miles: 50, rest_breaks: false })
+})
+
+test('an invalid share link opens the form with field errors and does not plan', async ({ page }) => {
+  let requests = 0
+  await page.route(planUrl, route => { requests++; return route.fulfill({ json: { success: true, data: sample() } }) })
+  await page.goto('/?origin=Denver&destination=Kansas+City&departure=2020-01-01T00%3A00%3A00.000Z&load=nope&interval=7&rest_breaks=invalid')
+  const form = page.getByRole('dialog')
+  await expect(form).toBeVisible()
+  await expect(form.getByText('Departure: Choose a future time.')).toBeVisible()
+  await expect(form.getByText(/Load weight:/)).toBeVisible()
+  await expect(form.getByText(/Sampling interval:/)).toBeVisible()
+  await expect(form.getByText(/Rest breaks:/)).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Origin' })).toHaveValue('Denver')
+  await expect(page.getByRole('combobox', { name: 'Destination' })).toHaveValue('Kansas City')
+  expect(requests).toBe(0)
+})
+
+test('Copy link shares the current trip settings', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await button(page, 'Copy link').click()
+  const link = await page.evaluate(() => navigator.clipboard.readText())
+  const url = new URL(link)
+  expect(url.searchParams.get('origin')).toBe('Denver, CO')
+  expect(url.searchParams.get('destination')).toBe('Kansas City, MO')
+  expect(url.searchParams.get('load')).toBe('28000')
+  expect(url.searchParams.get('interval')).toBe('50')
+  expect(url.searchParams.get('rest_breaks')).toBe('true')
+  expect(new Date(url.searchParams.get('departure')).toISOString()).toBeTruthy()
+})
