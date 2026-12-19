@@ -298,17 +298,9 @@ with the latest frame using `requestAnimationFrame`. Each known sample contribut
 a colored radial gradient. Higher risk draws last and missing samples are skipped.
 No API request, map rebuild or route redraw is needed to change forecast hours.
 
----|---|---|
-| Trip form | request body | Origin, destination, departure date and time, load (lb), and a 10/25/50 mi selector. Field errors come from `error.details[field]`. |
-| Advisory banner | `advisory`, `recommended_route_id` | Green when a route is recommended. Red "No Travel, delay departure" when it is `null`. |
-| Route cards (ranked) | `routes[]` | `label`, ★ when `is_recommended`, distance, `duration_hours`, `arrival_eta`, a `max_risk_level` badge, and a bar of `segment_miles` per level. Mark a card "Not travelable" when `is_travelable` is false. |
-| Map polylines | `geometry` | The recommended route bold and the others faded. Selecting a card highlights its route. |
-| Checkpoint markers | `checkpoints[]` | A dot colored by `risk.overall`. The popup shows mile, ETA, wind/rain/snow, and `drivers` (e.g. "wind"). |
-| Corridor heatmap | `heatmap` | A grid with points (mile) on the Y axis and hour offset 0–48 on the X axis, each cell colored by level. Shows when conditions along the corridor get worse or better. |
-
-Risk colors: Low = green `#2E7D32` · Moderate = yellow `#F9A825` · High = orange
-`#EF6C00` · Severe = red `#C62828` · No Travel = purple/black `#4A148C` ·
-Unknown = gray `#9E9E9E`.
+Check the map legend against the checkpoint labels. Low is green, Moderate
+is yellow, High is orange, Severe is red and No Travel is purple. Gray
+indicates missing weather.
 
 ---
 
