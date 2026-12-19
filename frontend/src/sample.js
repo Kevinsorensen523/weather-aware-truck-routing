@@ -5,7 +5,9 @@ import { levels, localTime } from './planning.js'
 // the weather and risk values are illustrative. Live results always come from the planner.
 const examples = [
   {
-    summary: 'I-70 E', distance: 603, minutes: 619, average: 250 / 603,
+    summary: 'I-70',
+    // Real roads from the same OSRM route: [road, from mile, to mile, other names].
+    roads: [['North Speer Boulevard',0.4,2.2,[]],['I-25',2.2,3.4,['North Valley Highway']],['Grand Army of the Republic Highway',3.4,4.7,[]],['I-70',4.7,600.6,['Tuskegee Airmen Memorial Highway','Dwight D. Eisenhower Highway']],['I-670',600.6,602.5,['Jay B. Dillingham Freeway']],['West 12th Street',602.6,603,[]]], distance: 603, minutes: 619, average: 250 / 603,
     high: 0, severe: 0, risk: '00001111000000',
     // Checkpoints every 50 mi along the road, from the same OSRM route.
     checkpoints: [
@@ -33,7 +35,9 @@ const examples = [
       [39.0997,-94.5786]],
   },
   {
-    summary: 'I-76 E · I-80 E', distance: 681, minutes: 727, average: 450 / 681,
+    summary: 'I-76 · I-80',
+    // Real roads from the same OSRM route: [road, from mile, to mile, other names].
+    roads: [['North Speer Boulevard',0.4,2.2,[]],['I-25',2.2,7.1,['North Valley Highway']],['I-76',7.1,116.3,['Heartland Expressway']],['CO-63',116.3,119.4,[]],['I-76-Business',119.4,125.3,['US Highway 6']],['US-6',126.1,128.5,['East Chestnut Street']],['I-76',128.5,190.5,[]],['I-80',190.5,484.6,[]],['US-77',484.6,485.7,['Homestead Expressway']],['Rosa Parks Way',485.7,487.6,[]],['Capitol Parkway',489.3,490.3,[]],['South 40th Street',491.2,493.1,[]],['Nebraska Parkway',493.1,500.1,[]],['N-2',500.1,536.8,['Nebraska Highway 2','Rokeby Road']],['US-75',536.8,538.2,['Highway 75']],['N-2',538.2,540.6,['Highway 2']],['IA-2',540.6,544.0,['State Highway 2']],['I-29',544.0,675.7,[]],['US-169',675.7,680.9,['Arrowhead Trafficway']]], distance: 681, minutes: 727, average: 450 / 681,
     high: 150, severe: 0, risk: '001122100000000',
     // Checkpoints every 50 mi along the road, from the same OSRM route.
     checkpoints: [
@@ -67,7 +71,9 @@ const examples = [
       [39.1061,-94.578],[39.0997,-94.5786]],
   },
   {
-    summary: 'US-50 E · I-35 N', distance: 683, minutes: 807, average: 750 / 683,
+    summary: 'US-50 · KS-156', distance: 683,
+    // Real roads from the same OSRM route (I-70, US-40, US-287 to Lamar, then US-50, KS-156, US-56, I-35).
+    roads: [['North Speer Boulevard',0.4,2.2,[]],['I-25',2.2,3.4,['North Valley Highway']],['Grand Army of the Republic Highway',3.4,4.7,[]],['I-70',4.7,93.0,['Dwight D. Eisenhower Highway']],['US-40',93.0,160.3,[]],['US-287',160.3,203.5,[]],['US-50',203.5,310.1,['East Olive Street']],['KS-156',310.5,428.9,[]],['Railroad Avenue',428.9,431.0,[]],['US-56',432.0,531.4,['10th Street','East Santa Fe Avenue']],['KS-150',531.4,548.0,[]],['US-50',548.0,667.4,['East 6th Avenue']],['I-35',667.4,682.7,[]]], minutes: 807, average: 750 / 683,
     high: 150, severe: 100, risk: '000011223210000',
     // Checkpoints every 50 mi along the road, from the same OSRM route.
     checkpoints: [
@@ -100,6 +106,28 @@ const examples = [
   }
 ]
 const winds = [14, 29, 39, 48, 57]
+// FMCSA stops, as the planner adds them: a 30-min break after 8 h and a 10-h rest after 11 h of driving.
+const STOP_RULES = [{ kind: 'break', after: 8, hours: 0.5 }, { kind: 'rest', after: 11, hours: 10 }]
+
+function sampleStops(trip) {
+  const driveHours = trip.minutes / 60
+  return STOP_RULES.filter(rule => rule.after < driveHours).map(rule => ({
+    ...rule, mile: Math.round(rule.after / driveHours * trip.distance * 10) / 10,
+  }))
+}
+
+// Hours after departure when the truck reaches `mile` (driving time plus earlier stops).
+function elapsedAt(trip, stops, mile) {
+  const driving = mile / trip.distance * trip.minutes / 60
+  // A stop exactly at `mile` has not started yet: that is the arrival time.
+  return driving + stops.filter(stop => stop.mile < mile).reduce((sum, stop) => sum + stop.hours, 0)
+}
+
+function sampleRoads(trip) {
+  return trip.roads.map(([road, from, to, names]) =>
+    ({ road, from_mile: from, to_mile: to, miles: Math.round((to - from) * 10) / 10, names }))
+}
+
 export function sampleTrip() {
   const departure = new Date()
   departure.setMinutes(0, 0, 0)
@@ -109,12 +137,19 @@ export function sampleTrip() {
   const input = { origin: 'Denver, CO', destination: 'Kansas City, MO', load: '28000',
     departure: localTime(departure), interval: 50 }
   const routes = examples.map((trip, id) => {
+    const stops = sampleStops(trip)
+    const roads = sampleRoads(trip)
+    const totalHours = elapsedAt(trip, stops, trip.distance)
     const checkpoints = trip.checkpoints.map(([lat, lon], index) => {
       const level = Number(trip.risk[index])
       const rainLevel = [0, 0, 1, 2][level]
       const mile = Math.min(index * 50, trip.distance)
       return {
-        lat, lon, index, mile, eta: at(mile / trip.distance * trip.minutes / 60),
+        lat, lon, index, mile, eta: at(elapsedAt(trip, stops, mile)),
+        road: roads.find(r => r.from_mile <= mile && mile <= r.to_mile)?.road ?? '',
+        speed_mph: Math.round(trip.distance / (trip.minutes / 60)),
+        driving_hours: Math.round(mile / trip.distance * trip.minutes / 60 * 100) / 100,
+        elapsed_hours: Math.round(elapsedAt(trip, stops, mile) * 100) / 100,
         risk: {
           overall: { level, label: levels[level] },
           wind: { level, label: levels[level] },
@@ -122,13 +157,27 @@ export function sampleTrip() {
           snow: { level: 0, label: levels[0] },
           drivers: level ? ['wind'] : [],
         },
-        weather: { wind_mph: winds[level] + index % 3, rain_in_hr: level * 0.09, snow_in_hr: 0 },
+        weather: { wind_mph: winds[level] + index % 3, rain_in_hr: level * 0.09, snow_in_hr: 0,
+          forecast_time: at(Math.round(elapsedAt(trip, stops, mile))),
+          forecast_offset_minutes: Math.round((Math.round(elapsedAt(trip, stops, mile)) - elapsedAt(trip, stops, mile)) * 60) },
       }
     })
     return {
       route_id: id, label: 'Route ' + 'ABC'[id], is_travelable: true, is_recommended: id === 0,
       geometry: trip.geometry, summary: trip.summary, distance_miles: trip.distance,
-      arrival_eta: at(trip.minutes / 60), duration_seconds: trip.minutes * 60, average_risk: trip.average,
+      arrival_eta: at(totalHours), duration_seconds: Math.round(totalHours * 3600), average_risk: trip.average,
+      duration_hours: Math.round(totalHours * 100) / 100, driving_hours: Math.round(trip.minutes / 60 * 100) / 100,
+      roads,
+      rest_stops: stops.map(stop => {
+        const near = trip.checkpoints[Math.round(stop.mile / 50)] ?? trip.checkpoints.at(-1)
+        const starts = elapsedAt(trip, stops, stop.mile)
+        return { kind: stop.kind, mile: stop.mile, lat: near[0], lon: near[1],
+          road: roads.find(r => r.from_mile <= stop.mile && stop.mile <= r.to_mile)?.road ?? '',
+          starts: at(starts), ends: at(starts + stop.hours), duration_hours: stop.hours }
+      }),
+      alerts: id === 2 ? [{ id: 'sample-wind', event: 'High Wind Warning', severity: 'Severe',
+        headline: 'High Wind Warning (illustrative)', area: 'Illustrative sample area',
+        starts: at(0), ends: at(12), from_mile: 300, to_mile: 450 }] : [],
       segment_miles: { High: trip.high, Severe: trip.severe, Unknown: 0 },
       checkpoints,
       heatmap: {
@@ -138,6 +187,14 @@ export function sampleTrip() {
       },
     }
   })
+  const departures = [0, 3, 6, 12, 24].map(hours => ({
+    offset_hours: hours, departure_datetime: at(hours), route_id: 0, label: 'Route A',
+    is_eligible: true, is_best: hours === 0, max_risk_level: { level: hours === 6 ? 2 : 1, label: levels[hours === 6 ? 2 : 1] },
+    average_risk: 0.41, severe_miles: 0, high_miles: hours === 6 ? 50 : 0, no_travel_miles: 0,
+  }))
   return { input, plan: { routes, sample: true,
-    advisory: 'Route A avoids all High and Severe miles and has the shortest travel time.' } }
+    advisory: 'Route A avoids all High and Severe miles and has the shortest travel time.',
+    departure_options: departures,
+    departure_advice: 'Departing at the requested time is already the safest of the times checked (+3 h, +6 h, +12 h, +24 h).',
+    alerts_status: 'ok', timing_model: { truck_max_speed_mph: 65, rest_breaks: true } } }
 }

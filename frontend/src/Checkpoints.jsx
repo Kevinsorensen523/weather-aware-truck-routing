@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { Wind, CloudRain, Snowflake, ChevronRight, X } from 'lucide-react'
-import { colors, dateTime, unknown } from './planning.js'
+import { clock, colors, dateTime, hoursLabel, unknown } from './planning.js'
 
 const readings = [
   { name: 'wind', Icon: Wind, key: 'wind_mph', unit: 'mph' },
@@ -18,6 +18,18 @@ export function Weather({ point }) {
       </span>
     </span>
     <span className="eta">ETA {dateTime.format(new Date(point.eta))}</span>
+    {point.road != null && <span className="leg">
+      {point.road && <b>{point.road}</b>}
+      {point.speed_mph > 0 && <span>{Math.round(point.speed_mph)} mph</span>}
+      {point.driving_hours > 0 && <span title="Driving time so far, stops excluded">{hoursLabel(point.driving_hours)} driving</span>}
+      {point.elapsed_hours > point.driving_hours + 0.01 &&
+        <span title="Time since departure, including rest stops">{hoursLabel(point.elapsed_hours)} elapsed</span>}
+    </span>}
+    {weather.forecast_time && <span className="forecast-hour"
+      title="Open-Meteo gives hourly forecasts; the hour nearest the ETA is used.">
+      Forecast for {clock.format(new Date(weather.forecast_time))}
+      {weather.forecast_offset_minutes != null && <> (nearest hour to the {clock.format(new Date(point.eta))} ETA)</>}
+    </span>}
     <span className="readings">
       {readings.map(({ name, Icon, key, unit }) => <span key={name}>
         <span><Icon size={14} />{name}</span>

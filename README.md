@@ -13,12 +13,17 @@ forecast for the trip corridor. See [AGENT_LOG.md](AGENT_LOG.md) for the handoff
 POST /api/routes/plan/
   │
   ├─ geocoding.py  "Chicago, IL" ──► lat/lon        (Nominatim; "lat,lon" input skips it)
-  ├─ osrm.py       origin→destination ──► ≤3 routes (geometry, distance, duration)
-  ├─ geo_utils.py  checkpoint every 10/25/50 mi + ETA at each checkpoint
+  ├─ osrm.py       origin→destination ──► ≤3 routes (geometry, per-step distance and
+  │                duration, roads grouped by route number, e.g. I-70 mi 5–601)
+  ├─ geo_utils.py  checkpoint every 10/25/50 mi along the road geometry
+  ├─ trip_timeline.py  ETA at each mile: per-road speed, 65 mph truck cap,
+  │                    FMCSA rest stops (30 min after 8 h, 10 h after 11 h driving)
   ├─ weather.py    Open-Meteo hourly forecast at each checkpoint's ETA
   │                + a 0–48 h corridor forecast for the heatmap
+  ├─ alerts.py     active NWS alerts along each route (fetched in parallel; supplementary)
   ├─ risk_engine.py  wind/rain/snow → risk level, load override,
   │                  miles per risk level, route ranking
+  ├─ departures.py  re-ranks the routes for departures +3/+6/+12/+24 h (no extra calls)
   └─ planner.py    assembles the JSON response (views.py only validates and delegates)
 ```
 
@@ -27,6 +32,7 @@ POST /api/routes/plan/
 | `frontend/src/main.jsx` | Planner state, theme and risk guide |
 | `frontend/src/TripForm.jsx`, `PlaceField.jsx`, `places.js` | Trip inputs and US place suggestions |
 | `frontend/src/Routes.jsx`, `Checkpoints.jsx` | Route comparison, risk strips and accessible arrival forecasts |
+| `frontend/src/TripDetails.jsx` | Departure-time options, NWS alerts, trip timing with rest stops, and the road list |
 | `frontend/src/TripMap.jsx`, `Forecast.jsx` | Leaflet routes, checkpoints, navigation and forecast controls |
 | `frontend/src/HeatmapLayer.js` | Canvas overlay with reusable risk gradients |
 | `frontend/src/planning.js` | Request mapping and hourly forecast preparation |
@@ -143,7 +149,11 @@ Configuration comes from environment variables or `backend/.env` (see
 | `MAX_CHECKPOINTS_PER_ROUTE` | `300` | Above this, the plan returns 422 `too_many_checkpoints` (about 3,000 mi at 10 mi) |
 | `PLACES_THROTTLE_RATE` | `60/min` | Autocomplete limit per client IP, separate from route planning |
 | `HTTP_USER_AGENT` | `weather-aware-truck-routing/1.0` | Sent to every upstream service |
-| `GEOCODING_BASE_URL`, `PLACES_BASE_URL`, `OSRM_BASE_URL`, `OPEN_METEO_BASE_URL` | public servers | |
+| `TRUCK_MAX_SPEED_MPH` | `65` | ETAs slow any faster stretch of the car-profile route to this speed |
+| `ALERTS_ENABLED` | `true` | Look up active NWS alerts along each route; `false` skips the calls |
+| `ALERTS_TIMEOUT_SECONDS` | `5` | Timeout for each NWS call (a failure never fails the plan) |
+| `ALERTS_MAX_CONCURRENCY` | `6` | Maximum parallel NWS requests per plan |
+| `GEOCODING_BASE_URL`, `PLACES_BASE_URL`, `OSRM_BASE_URL`, `OPEN_METEO_BASE_URL`, `NWS_BASE_URL` | public servers | |
 
 ---
 
@@ -162,16 +172,16 @@ pytest
 Expected:
 
 ```
-tests/test_api.py ......................................                 [ 15%]
-tests/test_env.py ......................                                 [ 24%]
-tests/test_geo_utils.py ...................                              [ 31%]
-tests/test_performance.py ........                                       [ 34%]
-tests/test_places.py ...........................                         [ 45%]
-tests/test_risk_engine.py .............................................. [ 64%]
-.......................................................                  [ 86%]
-tests/test_services.py ...................................               [100%]
+tests/test_api.py .........................................              [ 14%]
+tests/test_env.py ......................                                 [ 22%]
+tests/test_geo_utils.py ...................                              [ 29%]
+tests/test_performance.py ........                                       [ 31%]
+tests/test_places.py ...........................                         [ 41%]
+tests/test_risk_engine.py .............................................. [ 57%]
+tests/test_services.py ......................................            [ 90%]
+tests/test_timeline_departures_alerts.py ..........................      [100%]
 
-============================= 250 passed in 0.6s ===============================
+============================= 282 passed in 0.92s ==============================
 ```
 
 Tests run with `DJANGO_DEBUG=false` and a fixed test-only secret key, set in
@@ -191,6 +201,7 @@ The suite covers:
 |---|---|
 | `test_risk_engine.py` | Every threshold and boundary for wind, rain and snow. Strict load cutoffs (30,000 vs 30,000.5 lb, 40,000 vs 40,000.5 lb). Overall risk is the highest condition. Segment-mile aggregation. Average risk. Each ranking criterion, including the case where average risk and Moderate miles disagree and the duration tie-break. Eligibility. The deciding criterion. |
 | `test_geo_utils.py` | Haversine distance (NYC→LA ≈ 2,445 mi). Checkpoints at 10, 25 and 50 mi, including origin and destination. Interpolation. ETA. |
+| `test_timeline_departures_alerts.py` | ETAs from per-road speeds, 65 mph truck cap, 30-min break after 8 h and 10-h rest after 11 h of driving, road grouping, departure-time advice (earliest strictly safer time wins), NWS alerts (mile ranges, shared points fetched once, 404 outside coverage, outage reported as `unavailable`), and the new plan response fields. |
 | `test_api.py` | Envelope and response shape, including `average_risk` and the advisory reason. A heavy load in high wind gives No Travel and the other route is recommended. A light load in the same wind gives Severe. All routes blocked gives no recommendation. Heatmap covers 0–48 h. Validation errors. 404, 422, 502 and 504 mapping. Caching. Throttle key cannot be spoofed. |
 | `test_services.py` | Parsing for Nominatim, OSRM and Open-Meteo. Batching. Null handling. Timeout and connection errors. Every advisory sentence. Log fingerprints and coordinate comparison. |
 | `test_places.py` | Autocomplete: US filtering, de-duplication, ranking, caching, validation and throttling. |
@@ -254,16 +265,26 @@ Abridged shape of the response:
       "destination": {"...": "..."},
       "departure_datetime": "2026-12-19T06:00:00Z",
       "load_weight_lb": 42000.0,
-      "sampling_interval_miles": 25
+      "sampling_interval_miles": 25,
+      "rest_breaks": true
     },
     "recommended_route_id": 0,
     "advisory": "Route A is recommended: ties on Severe miles, High miles and average risk; shortest travel time (17.8 h vs 19.9 h on Route B).",
     "risk_levels": [{"level": 0, "label": "Low"}, "...", {"level": 4, "label": "No Travel"}],
+    "departure_options": [{"offset_hours": 0, "departure_datetime": "2026-12-19T06:00:00Z",
+                           "route_id": 0, "label": "Route A", "is_eligible": true, "is_best": true,
+                           "max_risk_level": {"level": 0, "label": "Low"}, "average_risk": 0.0,
+                           "severe_miles": 0.0, "high_miles": 0.0, "no_travel_miles": 0.0},
+                          "... +3, +6, +12 and +24 h"],
+    "departure_advice": "Departing at the requested time is already the safest of the times checked (+3 h, +6 h, +12 h, +24 h).",
+    "alerts_status": "ok",
+    "timing_model": {"truck_max_speed_mph": 65.0, "rest_breaks": true},
     "routes": [{
       "route_id": 0, "label": "Route A", "rank": 1,
       "is_recommended": true, "is_travelable": true,
-      "summary": "", "distance_miles": 1004.35,
-      "duration_seconds": 63968.4, "duration_hours": 17.77,
+      "summary": "I-80 · I-76", "distance_miles": 1004.35,
+      "duration_seconds": 63968, "duration_hours": 17.77,
+      "driving_hours": 16.77, "osrm_duration_hours": 15.9,
       "arrival_eta": "2026-12-19T22:46:28Z",
       "max_risk_level": {"level": 0, "label": "Low"},
       "average_risk": 0.0,
@@ -273,14 +294,23 @@ Abridged shape of the response:
       "checkpoints": [{
         "index": 3, "lat": 41.90554, "lon": -88.98648, "mile": 75.0,
         "eta": "2026-12-19T06:19:47Z",
+        "road": "I-88", "speed_mph": 55.9, "driving_hours": 1.33, "elapsed_hours": 1.33,
         "weather": {"wind_mph": 0.9, "gust_mph": 4.3, "rain_in_hr": 0.0, "snow_in_hr": 0.0,
-                    "forecast_time": "2026-12-19T06:00:00Z"},
+                    "forecast_time": "2026-12-19T06:00:00Z", "forecast_offset_minutes": -20},
         "risk": {"overall": {"level": 0, "label": "Low"},
                  "wind": {"level": 0, "label": "Low"},
                  "rain": {"level": 0, "label": "Low"},
                  "snow": {"level": 0, "label": "Low"},
                  "drivers": []}
       }],
+      "roads": [{"road": "I-88", "names": ["Ronald Reagan Memorial Tollway"],
+                 "from_mile": 14.7, "to_mile": 155.4, "miles": 140.7}, "..."],
+      "rest_stops": [{"kind": "break", "mile": 432.3, "lat": 41.2, "lon": -96.1, "road": "I-80",
+                      "starts": "2026-12-19T14:00:00Z", "ends": "2026-12-19T14:30:00Z",
+                      "duration_hours": 0.5}, "..."],
+      "alerts": [{"id": "urn:oid:...", "event": "High Wind Warning", "severity": "Severe",
+                  "headline": "High Wind Warning issued ...", "area": "South Laramie Range",
+                  "starts": "...", "ends": "...", "from_mile": 975.0, "to_mile": 1050.0}],
       "heatmap": {
         "hour_offsets": [0, 1, "...", 48],
         "hours": ["2026-12-19T06:00:00Z", "..."],
@@ -298,6 +328,10 @@ Checklist for the response:
 - [ ] Checkpoint `mile` values step by the chosen interval (0, 25, 50, …), and the last one is the destination.
 - [ ] Each checkpoint's `eta` increases along the route, and `forecast_time` is the hour nearest to that `eta`.
 - [ ] `segment_miles` adds up to roughly the route length.
+- [ ] `forecast_offset_minutes` is between −30 and 30 for every checkpoint with weather.
+- [ ] On a trip longer than 8 h of driving, `rest_stops` lists a 30-min `break`; past 11 h, a 10-h `rest`.
+- [ ] `roads` runs in driving order and its mile ranges line up with the checkpoint miles.
+- [ ] `departure_options` has 5 items (+0, +3, +6, +12, +24 h) and exactly one has `is_best: true`.
 - [ ] `heatmap.risk` has one row per point and 49 columns (hours 0–48).
 
 ### Step 5: Check the load-weight override
@@ -355,7 +389,21 @@ Expected:
    The app converts local time to UTC. Check all available cards and the
    recommendation explanation. OSRM may provide fewer than three alternatives.
 5. Submit identical locations. Expect a validation message and no old recommendation.
-6. Enter two different unknown locations as free text. Submit the trip and
+6. Check the trip details on the selected route card. **Departure time** lists
+   the requested time and +3/+6/+12/+24 h with the worst risk of the best route;
+   a strictly safer later time is highlighted with **Plan this**. The timing
+   block shows driving time plus rest stops (the sample's Route A takes a
+   30-min break at mile 468 on I-70), and the stops appear on the map as `30m`
+   and `10h` pills. **Roads on Route A** lists the main roads in driving order;
+   click I-70 to highlight it on the map. Route C shows an illustrative NWS
+   **High Wind Warning** for miles 300–450.
+7. Move the forecast slider: the truck glides along the road to the new hour
+   and its label shows the mile and road. On Route C at +14h the label reads
+   **10-h rest**, and the truck stays put until the rest ends.
+8. Open a checkpoint: it shows the road, speed, driving time so far and which
+   forecast hour was used for its ETA (for example "Forecast for 5:00 PM
+   (nearest hour to the 4:42 PM ETA)").
+9. Enter two different unknown locations as free text. Submit the trip and
    check that only Origin receives focus and an error. Correct Origin and
    submit again. Destination should now receive focus and its own error.
    Close the form and choose **Load sample** to restore the example.
@@ -431,11 +479,31 @@ final geocoding of free text in `POST /api/routes/plan/` still uses Nominatim.
 | `departure_datetime` | ISO-8601 | From 1 h ago up to 7 days ahead; a value without a timezone is read as UTC |
 | `load_weight_lb` | number | 0 – 80,000 |
 | `sampling_interval_miles` | int | `10`, `25` or `50` (default `25`) |
+| `rest_breaks` | bool | Add FMCSA Hours-of-Service stops to the ETAs (default `true`) |
 
 Response fields per route include `average_risk`: the distance-weighted mean
 risk on the 0–4 scale, with Unknown miles excluded. It is `null` when no miles
 have known weather. `advisory` names the criterion that decided the
 recommendation and lists any routes that were not eligible.
+
+**Timing.** `duration_seconds`/`duration_hours` and `arrival_eta` are the
+door-to-door trip time at truck speed, including rest stops; `driving_hours`
+excludes the stops and `osrm_duration_hours` is OSRM's raw car-profile
+estimate. Ranking uses the trip time as its last tie-breaker.
+
+**Departure options.** For departures +3, +6, +12 and +24 h, every checkpoint
+ETA shifts by that offset and all routes are classified and ranked again with
+the same rules (the weather window already covers these hours, so there are no
+extra upstream calls). The safest offset is chosen by: eligible first, then
+fewest Severe miles, fewest High miles, lowest average risk, then the earliest
+time. A later time is suggested only when it is strictly safer.
+
+**NWS alerts.** Each route is checked at up to 30 evenly spaced checkpoints
+with `api.weather.gov/alerts/active?point=lat,lon`; shared points are looked
+up once and answers are cached for 10 minutes. Alerts are what is active now,
+not a forecast at the ETA, and never change risk or ranking. `alerts_status`
+is `ok`, `partial` (some points failed), `unavailable` (all failed; the plan
+still succeeds) or `disabled`. Points outside NWS coverage return no alerts.
 
 Example advisories:
 
@@ -526,9 +594,17 @@ with No Travel miles. Rank 1 is recommended only when it is eligible.
 
 ## 6. Assumptions and limitations
 
-- **ETA:** each route's speed is treated as constant, so the ETA at a
-  checkpoint is departure + duration × (mile ÷ route miles). Weather uses the
-  forecast hour nearest that ETA.
+- **ETA:** built from OSRM's per-step durations, so city streets are slower
+  than interstates. Any stretch faster than `TRUCK_MAX_SPEED_MPH` (65 mph) is
+  slowed to it, because the public OSRM profile is for cars. With
+  `rest_breaks` on, FMCSA stops are added: a 30-minute break after 8 hours of
+  driving and a 10-hour rest after 11 hours (which also restarts the 8-hour
+  clock). The 14-hour on-duty window, the 60/70-hour weekly limits, traffic,
+  fuel and loading time are not modeled. Weather uses the hourly forecast
+  nearest each ETA (`forecast_offset_minutes` shows the gap, at most 30 min).
+- **Road names:** consecutive OSRM steps are grouped by route number (`ref`,
+  e.g. `I 70; US 40` → `I-70`) or street name; unnamed ramps are folded into
+  the road before them. Route `summary` lists the two longest roads.
 - **Weather fields:** risk uses the 10 m sustained `wind_speed_10m`, as the
   brief's wind thresholds describe. `gust_mph` (`wind_gusts_10m`) is
   supplementary: it is returned for each checkpoint so drivers of high-profile
@@ -539,9 +615,8 @@ with No Travel miles. Rank 1 is recommended only when it is eligible.
   Rain is `rain` + `showers`. Snow is `snowfall`. Open-Meteo reports each as a
   total for the preceding hour, which is already a per-hour rate.
 - **Truck restrictions:** the public OSRM server uses a car profile, so truck
-  limits (height, weight, hazmat) are not modeled. OSRM's `summary` (road
-  names) is often empty when steps are disabled, so the UI should fall back
-  to `label`.
+  limits (height, weight, hazmat) are not modeled; only the speed cap above
+  adjusts for trucks.
 - **Public upstream services:** geocoding (Nominatim), autocomplete (Photon),
   routing (OSRM demo server) and weather (Open-Meteo) are free public servers
   with no service guarantee. When one is down or slow the API answers with
