@@ -400,7 +400,10 @@ Expected:
    a local ETA, 50 mph wind, 0.27 in/hr rain and 0 in/hr snow.
 3. Move the forecast from 0h to 48h. The colored overlay changes.
    Checkpoint dots, popups and rankings still describe the original arrival times.
-4. Select **Edit trip** or **New trip**. Type at least three letters in either
+4. Select **Edit trip** or **New trip**. Click an empty location field: before
+   you type, it lists your recent places (kept in this browser) and popular
+   truck hubs, with no API call. One or two letters filter that list (for
+   example `wy` gives Cheyenne and Rock Springs). Type at least three letters in either
    location field. Use the arrow keys and Enter to select a US suggestion,
    or press Escape and submit free text. A selected place sends its full
    coordinates. Editing the label clears the selection.
@@ -690,6 +693,7 @@ deploy, even without a bump.
 
 | Version | Release PR | Highlights |
 |---|---|---|
+| 1.3.2 | #42 | Location fields offer recent places and popular truck hubs before typing |
 | 1.3.1 | #39 | Shorter route panel: cards first, timing, roads and departure time folded to one line; a note when fewer than three routes exist |
 | 1.3.0 | #37 | Follow-truck driver view; the forecast timeline grows with long trips (up to 120 h) |
 | 1.2.2 | #35 | Opening loader; the first screen asks for a trip instead of showing sample data |

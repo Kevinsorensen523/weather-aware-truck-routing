@@ -38,3 +38,56 @@ export function stopName(place, fallback) {
   if (/^[+\d.,\s-]+$/.test(label)) return fallback
   return label.split(',')[0].trim() || fallback
 }
+
+// Shown before typing: no API call, so they never use the suggestion quota.
+const hub = (label, lat, lon) => ({ label, lat, lon })
+export const POPULAR_PLACES = Object.freeze([
+  hub('Chicago, Illinois, United States', 41.8781, -87.6298),
+  hub('Denver, Colorado, United States', 39.7392, -104.9903),
+  hub('Kansas City, Missouri, United States', 39.0997, -94.5786),
+  hub('Dallas, Texas, United States', 32.7767, -96.797),
+  hub('Atlanta, Georgia, United States', 33.749, -84.388),
+  hub('Los Angeles, California, United States', 34.0522, -118.2437),
+  hub('Seattle, Washington, United States', 47.6062, -122.3321),
+  hub('Salt Lake City, Utah, United States', 40.7608, -111.891),
+  hub('Sacramento, California, United States', 38.5816, -121.4944),
+  hub('Reno, Nevada, United States', 39.5296, -119.8138),
+  hub('Cheyenne, Wyoming, United States', 41.14, -104.8202),
+  hub('Rock Springs, Wyoming, United States', 41.5875, -109.2029),
+])
+
+const RECENT_KEY = 'skyhaul.recentPlaces'
+export const MAX_RECENT = 5
+
+function isPlace(item) {
+  return item && typeof item.label === 'string' && item.label.length <= 200
+    && Number.isFinite(item.lat) && Math.abs(item.lat) <= 90
+    && Number.isFinite(item.lon) && Math.abs(item.lon) <= 180
+}
+
+export function recentPlaces(storage = globalThis.localStorage) {
+  try {
+    const items = JSON.parse(storage?.getItem(RECENT_KEY) ?? '[]')
+    return Array.isArray(items) ? items.filter(isPlace).slice(0, MAX_RECENT) : []
+  } catch {
+    return []
+  }
+}
+
+export function rememberPlace(place, storage = globalThis.localStorage) {
+  if (!isPlace(place)) return
+  const { label, lat, lon } = place
+  const next = [{ label, lat, lon }, ...recentPlaces(storage).filter(item => item.label !== label)]
+  try { storage?.setItem(RECENT_KEY, JSON.stringify(next.slice(0, MAX_RECENT))) } catch { /* storage full or blocked */ }
+}
+
+// Recent places first, then popular hubs, filtered by what has been typed so far.
+export function quickPlaces(text, recent = []) {
+  const query = text.trim().toLowerCase()
+  const seen = new Set()
+  const pick = (items, group) => items
+    .filter(item => !query || item.label.toLowerCase().includes(query))
+    .filter(item => !seen.has(item.label) && seen.add(item.label))
+    .map(item => ({ ...item, group }))
+  return [...pick(recent, 'Recent'), ...pick(POPULAR_PLACES, 'Popular truck hubs')]
+}
