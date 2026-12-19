@@ -1,7 +1,8 @@
 """Hourly weather from Open-Meteo for many points, with caching and timeouts.
 
 Units requested: wind in mph (``wind_speed_10m``), precipitation in inches.
-Rain (in/hr) = ``rain`` + ``showers``; snow (in/hr) = ``snowfall``. Open-Meteo
+Rain (in/hr) = ``rain`` + ``showers``; snow (in/hr) = ``snowfall``. Gusts
+(``wind_gusts_10m``, mph) are supplementary: shown to drivers, never used for risk. Open-Meteo
 hourly values are totals for the preceding hour, i.e. already per-hour rates.
 """
 from __future__ import annotations
@@ -21,7 +22,7 @@ from routing.services.http import get_json, service_url
 MAX_POINTS_PER_REQUEST = 50
 WEATHER_CACHE_TTL_SECONDS = 30 * 60
 COORD_PRECISION = 3  # ~110 m; improves cache hits without losing forecast resolution
-HOURLY_FIELDS = ("wind_speed_10m", "rain", "showers", "snowfall")
+HOURLY_FIELDS = ("wind_speed_10m", "rain", "showers", "snowfall", "wind_gusts_10m")
 _TIME_FORMAT = "%Y-%m-%dT%H:%M"
 _HALF_HOUR = timedelta(minutes=30)
 
@@ -32,6 +33,7 @@ class WeatherSample:
     wind_mph: Optional[float]
     rain_in_hr: Optional[float]
     snow_in_hr: Optional[float]
+    gust_mph: Optional[float] = None  # supplementary; not part of the risk rules
 
 
 @dataclass(frozen=True)
@@ -40,6 +42,7 @@ class HourlySeries:
     wind_mph: tuple[Optional[float], ...]
     rain_in_hr: tuple[Optional[float], ...]
     snow_in_hr: tuple[Optional[float], ...]
+    gust_mph: tuple[Optional[float], ...] = ()
 
     def sample(self, index: int) -> WeatherSample:
         return WeatherSample(
@@ -47,6 +50,7 @@ class HourlySeries:
             wind_mph=self.wind_mph[index],
             rain_in_hr=self.rain_in_hr[index],
             snow_in_hr=self.snow_in_hr[index],
+            gust_mph=self.gust_mph[index] if index < len(self.gust_mph) else None,
         )
 
     def at(self, when: datetime) -> Optional[WeatherSample]:
@@ -81,12 +85,13 @@ def _parse_series(body: dict) -> HourlySeries:
         values = hourly.get(name) or [None] * count
         return [None if v is None else float(v) for v in values]
 
-    wind, rain, showers, snow = (column(name) for name in HOURLY_FIELDS)
+    wind, rain, showers, snow, gusts = (column(name) for name in HOURLY_FIELDS)
     return HourlySeries(
         times=times,
         wind_mph=tuple(wind),
         rain_in_hr=tuple(_sum_optional(r, s) for r, s in zip(rain, showers)),
         snow_in_hr=tuple(snow),
+        gust_mph=tuple(gusts),
     )
 
 

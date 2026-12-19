@@ -104,6 +104,13 @@
 - The field is also added to the safe log context; location text is still never logged.
 - Tests: unknown origin and unknown destination each name only their own field. 252 passed.
 
+### 2026-12-19 — Wind gusts and upstream-outage docs (branch `feat/wind-gusts`, approved by Astra)
+- Open-Meteo `wind_gusts_10m` is requested with the other hourly fields. Each checkpoint's `weather` gains a nullable `gust_mph`. Additive only.
+- Gusts are supplementary: risk levels, load overrides and ranking still use sustained wind exactly as the brief specifies (tested: 20 mph sustained with 32 mph gusts at 80,000 lb stays Low).
+- A missing gust column or value gives `null`. Live check near Cheyenne, WY: 24 mph sustained, 48 mph gusts.
+- README: the API example shows `gust_mph`; the limitations explain gusts and the behavior when public upstream services are down (502/504, cache, retry).
+- Tests: 256 passed, 98% coverage.
+
 ## Codex (GPT-6.3 Astra) Log
 
 ### 2026-12-19 — A1 browser guide cleanup
