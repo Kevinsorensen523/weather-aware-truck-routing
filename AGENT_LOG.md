@@ -47,6 +47,15 @@
 - Frontend (React/Vite/Leaflet) consuming `POST /api/routes/plan/`.
 - Confirm the full segment-mile and ranking rules against the original spec.
 
+### Integration check with Astra's frontend (read-only, 2026-12-19)
+- I read `feat/astra-ui-tests` without changing it (uncommitted `frontend/` in Astra's worktree). `node --test`: 5/5 pass.
+- A live request through the Vite proxy (:5173 → :8000) works. The UI reads `label`, `average_risk` (including null), `advisory`, `is_recommended`, `is_travelable`, `segment_miles`, `checkpoints[].risk.overall` (including null) and the 49-hour heatmap correctly, and it shows `error.message` / `error.details` from the envelope.
+- Suggestions sent to Astra (optional):
+  - Badge routes that cannot be recommended because of missing weather (`is_travelable` true, `average_risk` null).
+  - Name the field in validation messages.
+  - Skip the "Only N routes were available" suffix when it repeats the advisory.
+  - Align the README risk-color palette with the UI.
+
 ### 2026-12-19 — Test deployment and CI/CD (branch `ci/github-actions-deploy`)
 - Deployed `development` (f24ea62) to the test server at http://43.153.70.242:8000. Caddy serves the UI on :8000 and proxies `/api/` to gunicorn on 127.0.0.1:8100 (systemd `weather-routing`, `DJANGO_DEBUG=false`, secret key generated on the server, `NUM_PROXIES=1`).
 - Removed Kevin's earlier placeholder at Kevin's request (`python3 -m http.server 8000` and `~/test-app`). The existing Caddy `:80` site was left untouched; a backup is at `/etc/caddy/Caddyfile.bak`.
@@ -86,6 +95,9 @@
 - Optional `REDIS_URL` switches the default cache to Django's `RedisCache`, so upstream responses and DRF throttle counters are shared by all workers. Verified locally: four separate processes shared one `3/min` counter and the fourth got 429.
 - Tests run in production mode (`DJANGO_DEBUG=false`, fixed test-only key) through `pytest-env` in `pytest.ini`. New `tests/test_env.py`. 250 passed, 96% coverage including `config/`.
 - README env table, setup and limitations updated; `deploy/env.example` documents `REDIS_URL`. The server env already sets `DJANGO_DEBUG=false` and a secret, so deploys need no change. No API changes.
+
+### 2026-12-19 — CI2: Node 24 actions (PR #9)
+- `actions/checkout`, `actions/setup-python` and `actions/setup-node` moved to v7, which run on `node24` (checked in each release's `action.yml`). The Node 20 deprecation annotations are gone. Tested versions are unchanged: Python 3.12, Node 22.
 
 ## Codex (GPT-6.3 Astra) Log
 
