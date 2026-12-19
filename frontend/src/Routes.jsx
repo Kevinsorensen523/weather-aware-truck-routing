@@ -89,7 +89,6 @@ export default function Routes({ plan, input, selected, select, onPoint, edit })
       {routes.map(route => <RouteCard key={route.route_id} route={route}
         selected={route.route_id === selected} select={select} onPoint={onPoint}
         advisory={plan.advisory} openList={() => setListing(true)} />)}
-      {routes.length < 3 && <small>Only {routes.length} {routes.length === 1 ? 'route was' : 'routes were'} available.</small>}
       {listing && chosen && <Checkpoints route={chosen} close={() => setListing(false)} onPoint={onPoint} />}
     </section>
   </>
