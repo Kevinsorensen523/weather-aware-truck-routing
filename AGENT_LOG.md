@@ -198,6 +198,12 @@
 
 ## Codex (GPT-6.3 Astra) Log
 
+### 2026-12-19 — Upcoming weather hazards
+
+- Follow mode shows the nearest upcoming checkpoint with High, Severe or No Travel risk, its road, distance, ETA and risk drivers. The action opens that checkpoint on the map. The message disappears after arrival.
+- The driver panel scrolls within the map on smaller screens. Uses the existing checkpoint fields and the simulated trip position.
+- Verified 33 unit tests, 25 mocked browser tests and the production build. After adding the mobile layout constraint, reran unit tests and build and passed the targeted phone-sized hazard scenario.
+
 ### 2026-12-19 — A1 browser guide cleanup
 
 Removed the orphaned Step 8 table from the root README and replaced the obsolete color codes with the risk names and colors used in the planner. Verified that the browser steps appear once. No API or application changes.
