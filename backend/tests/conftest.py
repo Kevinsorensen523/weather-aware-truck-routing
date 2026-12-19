@@ -69,8 +69,14 @@ def _hours(start: str, end: str) -> list[str]:
     return out
 
 
-def open_meteo_callback(wind_fn=None, rain=0.0, snow=0.0):
-    """Build a callback that returns synthetic hourly data for every requested point."""
+GUST_OFFSET_MPH = 12.0
+
+
+def open_meteo_callback(wind_fn=None, rain=0.0, snow=0.0, gusts=True):
+    """Build a callback that returns synthetic hourly data for every requested point.
+
+    Gusts are sustained wind + ``GUST_OFFSET_MPH``; ``gusts=False`` omits the column.
+    """
     wind_fn = wind_fn or (lambda lat, lon: 8.0)
 
     def _callback(request):
@@ -88,6 +94,11 @@ def open_meteo_callback(wind_fn=None, rain=0.0, snow=0.0):
                     "rain": [rain] * len(times),
                     "showers": [0.0] * len(times),
                     "snowfall": [snow] * len(times),
+                    **(
+                        {"wind_gusts_10m": [wind_fn(lat, lon) + GUST_OFFSET_MPH] * len(times)}
+                        if gusts
+                        else {}
+                    ),
                 },
             }
             for lat, lon in zip(lats, lons)

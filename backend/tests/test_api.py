@@ -11,6 +11,7 @@ import responses
 from rest_framework.test import APIClient
 
 from tests.conftest import (
+    GUST_OFFSET_MPH,
     NOMINATIM_URL,
     OPEN_METEO_URL,
     OSRM_URL_PREFIX,
@@ -94,10 +95,20 @@ class TestPlanHappyPath:
             assert key in route
         checkpoint = route["checkpoints"][1]
         assert checkpoint["mile"] == 25.0
-        assert set(checkpoint["weather"]) == {"wind_mph", "rain_in_hr", "snow_in_hr", "forecast_time"}
+        assert set(checkpoint["weather"]) == {"wind_mph", "gust_mph", "rain_in_hr", "snow_in_hr", "forecast_time"}
         assert set(checkpoint["risk"]) == {"overall", "wind", "rain", "snow", "drivers"}
         assert route["geometry"][0] == [41.8781, -87.6298]
         assert "." not in checkpoint["eta"] and checkpoint["eta"].endswith("Z")
+
+    def test_gusts_are_reported_but_do_not_change_risk(self, client, mocked):
+        # Sustained 20 mph (Low) with 62 mph gusts: gusts are shown, risk stays Low.
+        register_happy_path(mocked, wind_fn=lambda lat, lon: 20.0)
+        body = client.post(PLAN_URL, payload(load_weight_lb=80000), format="json").json()
+        for route in body["data"]["routes"]:
+            assert route["max_risk_level"]["label"] == "Low"
+            for checkpoint in route["checkpoints"]:
+                assert checkpoint["weather"]["gust_mph"] == 20.0 + GUST_OFFSET_MPH
+                assert checkpoint["risk"]["wind"]["label"] == "Low"
 
     def test_calm_weather_ranks_by_duration(self, client, mocked):
         register_happy_path(mocked)

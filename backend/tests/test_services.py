@@ -21,6 +21,7 @@ from tests.conftest import (
     NOMINATIM_URL,
     OPEN_METEO_URL,
     OSRM_URL_PREFIX,
+    GUST_OFFSET_MPH,
     open_meteo_callback,
     osrm_payload,
 )
@@ -142,6 +143,22 @@ class TestWeather:
         sample = series.at(T0)
         assert sample.wind_mph is None and sample.snow_in_hr is None
         assert sample.rain_in_hr == pytest.approx(0.1)
+
+    def test_gusts_are_parsed_and_requested(self, mocked):
+        mocked.add_callback(responses.GET, OPEN_METEO_URL, callback=open_meteo_callback())
+        [series] = weather.fetch_hourly_forecasts([(41.0, -87.0)], T0, T0 + timedelta(hours=1))
+        assert series.at(T0).gust_mph == pytest.approx(8.0 + GUST_OFFSET_MPH)
+        assert "wind_gusts_10m" in mocked.calls[0].request.url
+
+    def test_missing_gust_column_is_none(self, mocked):
+        mocked.add_callback(responses.GET, OPEN_METEO_URL, callback=open_meteo_callback(gusts=False))
+        [series] = weather.fetch_hourly_forecasts([(41.0, -87.0)], T0, T0 + timedelta(hours=1))
+        sample = series.at(T0)
+        assert sample.gust_mph is None and sample.wind_mph == 8.0
+
+    def test_series_without_gusts_samples_none(self):
+        series = weather.HourlySeries(times=(T0,), wind_mph=(5.0,), rain_in_hr=(0.0,), snow_in_hr=(0.0,))
+        assert series.at(T0).gust_mph is None
 
     def test_malformed_payload(self, mocked):
         mocked.add(responses.GET, OPEN_METEO_URL, json={"unexpected": True})
