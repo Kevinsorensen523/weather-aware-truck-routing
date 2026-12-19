@@ -659,7 +659,7 @@ deploy, even without a bump.
 
 | Version | Release PR | Highlights |
 |---|---|---|
-| 1.2.1 | #34 | Map legend explains the `30m` break and `10h` rest pills |
+| 1.2.1 | #33 | Map legend explains the `30m` break and `10h` rest pills |
 | 1.2.0 | #30, #31 | Truck ETA timeline (per-road speed, 65 mph cap, FMCSA rest stops), road list with map highlight, smooth truck, departure-time advice, NWS alerts, greyed driven road, version in the header |
 | 1.1.0 | #28 | Docker setup, outage handling, wind gusts, real-road sample, app icon and truck marker |
 | 1.0.0 | #21 and earlier | Route planner, risk engine, ranking, heatmap, autocomplete, deploy pipeline |
