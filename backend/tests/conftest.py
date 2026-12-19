@@ -20,6 +20,8 @@ ST_LOUIS = {"lat": "38.6270", "lon": "-90.1994", "display_name": "St. Louis, Mis
 # Route 0 runs east of the storm; route 1 is shorter but crosses the windy zone (lon < -90.3).
 ROUTE_EAST = [[-87.6298, 41.8781], [-88.9000, 40.0000], [-90.1994, 38.6270]]
 ROUTE_WEST = [[-87.6298, 41.8781], [-90.5000, 41.0000], [-90.1994, 38.6270]]
+# A third, slower corridor further east, so the default trip has three distinct routes.
+ROUTE_FAR_EAST = [[-87.6298, 41.8781], [-87.7000, 39.6000], [-90.1994, 38.6270]]
 WINDY_LON_THRESHOLD = -90.3
 
 
@@ -45,6 +47,7 @@ def osrm_payload(routes=None):
     routes = routes or [
         {"coords": ROUTE_EAST, "distance": 480_000, "duration": 18_000, "summary": "I 55"},
         {"coords": ROUTE_WEST, "distance": 450_000, "duration": 16_000, "summary": "I 74, I 55"},
+        {"coords": ROUTE_FAR_EAST, "distance": 530_000, "duration": 20_000, "summary": "I 57, I 64"},
     ]
     return {
         "code": "Ok",

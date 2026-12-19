@@ -72,7 +72,7 @@ class TestOsrm:
     def test_parses_routes_and_converts_units(self, mocked):
         mocked.add(responses.GET, OSRM_RE, json=osrm_payload())
         routes = osrm.fetch_routes(Location("a", 41.8781, -87.6298), Location("b", 38.627, -90.1994))
-        assert len(routes) == 2
+        assert len(routes) == 3
         assert routes[0].route_id == 0
         assert routes[0].distance_miles == pytest.approx(298.26, abs=0.01)
         assert routes[0].coordinates[0] == (41.8781, -87.6298)

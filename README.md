@@ -1,6 +1,6 @@
 # Weather-Aware Truck Routing
 
-Skyhaul compares up to three driving routes using the truck's load, departure
+Skyhaul compares three distinct driving routes using the truck's load, departure
 time and expected weather at each checkpoint. The React and Leaflet planner
 shows the route ranking from Django REST Framework and a separate hourly
 forecast for the trip corridor. See [AGENT_LOG.md](AGENT_LOG.md) for the handoff.
@@ -45,7 +45,8 @@ POST /api/routes/plan/
 | `backend/routing/exceptions.py` | Domain errors and the API-wide error envelope |
 | `backend/routing/services/geocoding.py` | Nominatim lookup, 24 h cache (failed lookups are not cached) |
 | `backend/routing/services/places.py` | Autocomplete via Photon (US only, de-duplicated, prefix and city matches first), 24 h cache |
-| `backend/routing/services/osrm.py` | Up to 3 route alternatives, 15 min cache |
+| `backend/routing/services/osrm.py` | Up to 3 route alternatives and via-point routes, 15 min cache |
+| `backend/routing/services/route_search.py` | Picks exactly three distinct routes (alternatives plus a bounded via-point search) |
 | `backend/routing/services/weather.py` | Open-Meteo, batches of 50 points per request, 30 min cache |
 | `backend/routing/services/geo_utils.py` | Haversine distance, checkpoint sampling, ETA |
 | `backend/routing/services/risk_engine.py` | Pure risk rules, segment-mile aggregation, ranking |
@@ -411,9 +412,10 @@ Expected:
    coordinates. Editing the label clears the selection.
    Choose a local departure within the next seven days and click **Compare routes**.
    The app converts local time to UTC. Check all available cards and the
-   recommendation explanation. The brief asks for up to three routes: OSRM returns
-   only the alternatives that are reasonable, so a trip may show one or two, and
-   the panel says so under the cards instead of inventing detours.
+   recommendation explanation. A live plan always shows three distinct routes.
+   When only one road corridor is reasonable (for example Cheyenne to Rock
+   Springs, I-80 only), the planner answers 422 `insufficient_distinct_routes`
+   instead of inventing detours.
 5. Submit identical locations. Expect a validation message and no old recommendation.
 6. Check the trip details. To keep the panel short, the route cards come first,
    and **Timing**, **Roads** and **Departure time** start folded to a one-line
@@ -579,7 +581,7 @@ are unknown only `origin` is reported.
 ```
 
 Errors: 400 `validation_error` · 404 `not_found` · 405 `method_not_allowed` ·
-422 `location_not_found` / `no_route_found` · 429 `throttled` ·
+422 `location_not_found` / `no_route_found` / `insufficient_distinct_routes` · 429 `throttled` ·
 502 `upstream_unavailable` · 504 `upstream_timeout`.
 
 ---
@@ -655,6 +657,24 @@ with No Travel miles. Rank 1 is recommended only when it is eligible.
   Cheyenne, WY), which is why a corridor can read Low while gusts look high.
   Rain is `rain` + `showers`. Snow is `snowfall`. Open-Meteo reports each as a
   total for the preceding hour, which is already a per-hour rate.
+- **Three distinct routes:** every successful plan has exactly three routes.
+  OSRM's alternatives are used first. If fewer than three are usable, the
+  planner asks OSRM for the fastest route through up to six via points beside
+  the trip's midpoint (offset by 12%, 25% and 38% of the straight-line
+  distance, both sides), within 25 s. Routes are compared after resampling
+  every 0.25 mi, so vertex density and direction do not matter; a point counts
+  as shared when the other route passes within 0.5 mi (both carriageways of a
+  divided highway are one corridor). Each pair must have at least 25% of each
+  route's length unshared. Candidates are rejected when they take more than
+  140% of the fastest route's time, start or end more than 1 mi from it, loop
+  back over themselves, or need a via point that OSRM moved more than 15 mi.
+  Triples are chosen by checking every combination, not greedily. Weather is
+  fetched only after three routes are chosen. Otherwise the answer is 422
+  `insufficient_distinct_routes` with `details.required_routes` (3) and
+  `details.found_routes`. The search is bounded, so it cannot prove that no
+  other road exists. Single-corridor trips such as Cheyenne to Rock Springs and
+  Sacramento to Reno over Donner Pass fail this way; the storm replay test
+  feeds its recorded I-80 route straight to the planner.
 - **Truck restrictions:** the public OSRM server uses a car profile, so truck
   limits (height, weight, hazmat) are not modeled; only the speed cap above
   adjusts for trucks.

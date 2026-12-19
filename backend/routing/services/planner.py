@@ -14,7 +14,7 @@ from typing import Any, Optional, Sequence, TypeVar
 from django.conf import settings
 
 from routing.exceptions import LocationNotFound, TooManyCheckpoints
-from routing.services import alerts, departures, geocoding, osrm, weather
+from routing.services import alerts, departures, geocoding, osrm, route_search, weather
 from routing.services.geo_utils import (
     ALLOWED_SAMPLING_INTERVALS_MILES,
     TimedCheckpoint,
@@ -489,7 +489,7 @@ def _plan_weather_and_alerts(
 def plan_routes(request: PlanRequest) -> dict[str, Any]:
     origin = _geocode_field("origin", request.origin)
     destination = _geocode_field("destination", request.destination)
-    options = osrm.fetch_routes(origin, destination)
+    options = route_search.find_three_routes(origin, destination)
     sampled = [_sample_route(option, request) for option in options]
     _check_checkpoint_cap(options, [len(s.checkpoints) for s in sampled], request.sampling_interval_miles)
     analyses, alerts_result = _plan_weather_and_alerts(sampled, request)

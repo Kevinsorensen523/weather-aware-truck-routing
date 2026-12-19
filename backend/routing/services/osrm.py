@@ -119,24 +119,44 @@ def _parse_route(index: int, raw: dict) -> RouteOption:
     )
 
 
-def fetch_routes(origin: Location, destination: Location) -> tuple[RouteOption, ...]:
-    path = (
-        f"/route/v1/driving/{origin.lon:.6f},{origin.lat:.6f};"
-        f"{destination.lon:.6f},{destination.lat:.6f}"
-    )
+def _request(points: Sequence[LatLon], alternatives: int) -> object:
+    path = "/route/v1/driving/" + ";".join(f"{lon:.6f},{lat:.6f}" for lat, lon in points)
     params = {
-        "alternatives": MAX_ROUTE_OPTIONS,
+        "alternatives": alternatives,
         "overview": "full",
         "geometries": "geojson",
         "steps": "true",
     }
-    data = get_json(
+    return get_json(
         service_url("OSRM_BASE_URL", path),
         params,
         service="routing",
         cache_ttl_seconds=ROUTE_CACHE_TTL_SECONDS,
         accept_status=_OSRM_ERROR_STATUSES,
     )
+
+
+@dataclass(frozen=True)
+class ViaRoute:
+    option: RouteOption
+    via_snap_miles: float  # how far OSRM moved the via point to reach a road
+
+
+def fetch_route_via(origin: Location, via: LatLon, destination: Location, route_id: int) -> ViaRoute | None:
+    """The fastest route through ``via``, or None when OSRM cannot route through it."""
+    data = _request(((origin.lat, origin.lon), via, (destination.lat, destination.lon)), alternatives=0)
+    if not isinstance(data, dict) or data.get("code") != "Ok" or not data.get("routes"):
+        return None
+    try:
+        waypoints = data.get("waypoints") or []
+        snap_meters = float(waypoints[1].get("distance") or 0.0) if len(waypoints) > 1 else 0.0
+        return ViaRoute(_parse_route(route_id, data["routes"][0]), snap_meters / METERS_PER_MILE)
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise UpstreamUnavailable("The routing service returned an unexpected response.") from exc
+
+
+def fetch_routes(origin: Location, destination: Location) -> tuple[RouteOption, ...]:
+    data = _request(((origin.lat, origin.lon), (destination.lat, destination.lon)), MAX_ROUTE_OPTIONS)
     if not isinstance(data, dict) or data.get("code") != "Ok" or not data.get("routes"):
         code = data.get("code") if isinstance(data, dict) else None
         raise NoRouteFound("No drivable route was found between these locations.", {"osrm_code": code})
