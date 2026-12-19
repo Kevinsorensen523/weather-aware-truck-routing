@@ -45,6 +45,7 @@ export default function Forecast({ routes, heatmap, onHour }) {
       <button className="speed" onClick={() => setSpeed(speed === 4 ? 1 : speed * 2)}
         aria-label={'Playback speed ' + speed + 'x. Change speed'}>{speed}×</button>
     </div>
-    <small>{frames[hour].length ? 'Missing forecasts are omitted.' : 'Weather unavailable for this hour.'} Checkpoints show risk at arrival.</small>
+    <small>{frames[hour].length ? '' : 'Weather unavailable for this hour. '}
+      Glow: every point at the selected hour. Dots and risk strip: when the truck passes. Grey road: already driven.</small>
   </section>
 }

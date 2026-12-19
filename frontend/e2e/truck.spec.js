@@ -58,4 +58,8 @@ test('the truck glides between forecast hours instead of jumping', async ({ page
   const partial = Math.hypot(between.x - start.x, between.y - start.y)
   expect(partial).toBeGreaterThan(0)
   expect(partial).toBeLessThan(travelled)
+  // The road already driven is greyed, so the glow there is not read as risk ahead.
+  await expect(page.locator('path.passed-route')).toHaveAttribute('d', /M.+L/)
+  await slider.fill('0')
+  await expect(page.locator('path.passed-route')).not.toHaveAttribute('d', /L/)
 })
