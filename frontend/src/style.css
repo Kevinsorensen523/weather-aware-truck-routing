@@ -355,3 +355,9 @@ label.check small { display: block; color: var(--muted); font-weight: 450; font-
 .brand .version { margin-left: 10px; padding: 2px 7px; border: 1px solid var(--border); border-radius: 999px;
   color: var(--muted); font: 600 11px/1.4 Inter, sans-serif; letter-spacing: 0 }
 @media (max-width: 760px) { .brand .version { display: none } }
+
+/* Rest-stop entries in the map legend, matching the map pills */
+.legend-stop { display: inline-flex; align-items: center; gap: 6px }
+.stop-pill { display: inline-block; width: 30px; text-align: center; border-radius: 9px; background: #ffce78;
+  color: #071424; font: 700 10.5px/16px Inter, sans-serif; border: 1px solid #071424 }
+.stop-pill.rest { background: #af91ff }

@@ -232,6 +232,12 @@ export default function TripMap({ routes, selected, select, names, focus, close,
       {[...levels, 'Unknown'].map((name, i) => <span key={name}>
         <i style={{ background: colors[i] ?? unknown }} />{name}
       </span>)}
+      {routes.some(route => route.rest_stops?.length > 0) && <>
+        <span className="legend-stop" title="FMCSA: 30-minute break after 8 hours of driving">
+          <b className="stop-pill">30m</b>Break</span>
+        <span className="legend-stop" title="FMCSA: 10-hour off-duty rest after 11 hours of driving">
+          <b className="stop-pill rest">10h</b>Rest</span>
+      </>}
     </div>
     <div className="controls glass">
       <button aria-label="Zoom in" onClick={() => map.current.zoomIn()}><Plus /></button>
