@@ -168,6 +168,11 @@
 - A static loader in `index.html` (logo and progress bar) covers the page until the bundle mounts, stays at least 0.6 s so it does not flicker, then fades out. It respects `prefers-reduced-motion`.
 - E2E setup now loads the sample explicitly; `e2e/landing.spec.js` covers the first screen, the sample note and the loader. Version 1.2.2.
 - Tests: frontend 28 unit and 22 E2E tests passed; build OK.
+### 2026-12-19 — Storm replay test, finished from Trae's draft (branch `test/storm-replay`)
+- Trae's draft of Task 1 failed. It read the plan dict as objects, checked advice text that does not exist, and matched weather by latitude only, so I-80 points with the same latitude could swap forecasts. It also looked for Arlington at miles 150–225 instead of 75–100, and recorded only 7 h of weather (the departure check needs +24 h). Rewritten rather than patched.
+- The recorder now runs the real planner against the Open-Meteo Historical Forecast API and saves each OSRM and weather response with its exact query. The test replays them by the same query, and any request that was not recorded fails with a message to re-record. Coordinates are used instead of geocoding, and NWS alerts are off for the replay.
+- Real result for 2026-03-12 15:00 UTC, Cheyenne → Rock Springs, 20,000 lb: Severe at miles 75–100 and 225 (49 mph sustained, 78 mph gusts). With 35,000 lb all 125 Severe miles become No Travel. Leaving +3 h hits 50 No Travel miles; the advice is +12 h.
+- Tests: backend 291 passed, coverage 96%.
 
 ## Codex (GPT-6.3 Astra) Log
 
