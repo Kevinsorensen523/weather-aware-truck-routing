@@ -41,9 +41,47 @@ function RiskGuide() {
 }
 
 const empty = { routes: [] }
+// The first screen invites a real trip; the sample only loads when asked for.
+const welcome = () => ({ input: sampleTrip().input, plan: { routes: [], welcome: true } })
+
+function Welcome({ plan, sample }) {
+  return <section className="empty welcome" aria-labelledby="welcome-title">
+    <h2 id="welcome-title">Plan a weather-aware truck trip</h2>
+    <p>Enter an origin, a destination, a departure time and the load. Skyhaul compares up to three
+      routes using the live forecast at the hour the truck reaches each point.</p>
+    <button className="primary" onClick={plan}><Plus size={16} />Plan a trip</button>
+    <button onClick={sample}><FlaskConical size={16} />View sample trip</button>
+    <small>The sample uses illustrative weather, not a live forecast.</small>
+  </section>
+}
+
+function SampleNotice({ plan }) {
+  return <p className="sample-note" role="note">
+    <FlaskConical size={15} aria-hidden="true" />
+    <span><b>Sample trip.</b> Illustrative weather, not a live forecast.</span>
+    <button onClick={plan}>Plan a real trip</button>
+  </p>
+}
+
+const SPLASH_MIN_MS = 600
+const SPLASH_FADE_MS = 400
+
+/** Fade out the static loader from index.html once the app has mounted. */
+function useSplash() {
+  useEffect(() => {
+    const splash = document.getElementById('splash')
+    if (!splash) return
+    // Keep it up briefly on fast loads so it reads as a loader, not a flicker.
+    const wait = Math.max(0, SPLASH_MIN_MS - performance.now())
+    const fade = setTimeout(() => splash.classList.add('done'), wait)
+    const drop = setTimeout(() => splash.remove(), wait + SPLASH_FADE_MS)
+    return () => { clearTimeout(fade); clearTimeout(drop) }
+  }, [])
+}
 
 function App() {
-  const [trip, setTrip] = useState(sampleTrip)
+  const [trip, setTrip] = useState(welcome)
+  useSplash()
   const [draft, setDraft] = useState(null)
   const [selected, setSelected] = useState(0)
   const [focus, setFocus] = useState(null)
@@ -146,7 +184,9 @@ function App() {
           Trip details <ChevronDown size={18} />
         </button>
         <div className="drawer">
-          {plan.routes.length > 0 ? <Routes key={planId} {...{ plan, input, selected, select, road }}
+          {plan.sample && <SampleNotice plan={() => edit(true)} />}
+          {plan.welcome ? <Welcome plan={() => edit(true)} sample={loadSample} />
+          : plan.routes.length > 0 ? <Routes key={planId} {...{ plan, input, selected, select, road }}
             onRoad={setRoad} replan={plan.sample ? null : departure => submit({ ...input, departure })}
             onPoint={(route, point) => openPoint(route, point, true)} edit={() => edit(false)} />
             : <section className="empty" role="status">

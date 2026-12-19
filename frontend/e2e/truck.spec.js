@@ -7,6 +7,7 @@ test.beforeEach(async ({ page }) => {
   }))
   await page.route('**/api/**', route => route.abort())
   await page.goto('/')
+  await page.getByRole('button', { name: 'View sample trip', exact: true }).click()
   await expect(page.getByText('Recommended', { exact: true })).toBeVisible()
 })
 
@@ -70,4 +71,10 @@ test('the header shows the deployed version from the health check', async ({ pag
   }))
   await page.reload()
   await expect(page.locator('.brand .version')).toHaveText('v1.2.0 · abc1234')
+})
+
+test('the legend explains the rest-stop pills', async ({ page }) => {
+  const legend = page.locator('.legend')
+  await expect(legend.locator('.legend-stop')).toHaveText(['30mBreak', '10hRest'])
+  await expect(legend.locator('.legend-stop').first()).toHaveAttribute('title', /30-minute break after 8 hours/)
 })
