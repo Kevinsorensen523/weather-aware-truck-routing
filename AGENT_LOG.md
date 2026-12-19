@@ -104,6 +104,12 @@
 - The field is also added to the safe log context; location text is still never logged.
 - Tests: unknown origin and unknown destination each name only their own field. 252 passed.
 
+### 2026-12-19 — Docker for local review, backend part (branch `feat/docker-backend-compose`)
+- `backend/Dockerfile`: python:3.12-slim, gunicorn on :8000 (2 workers, 120 s timeout), non-root user, health check on `/api/health/`. `backend/.dockerignore` keeps `.venv` and `.env` out of the image.
+- `docker-compose.yml` (root): `backend` (DEBUG off, `NUM_PROXIES=1`, `REDIS_URL`), `redis`, and `frontend` built from `frontend/Dockerfile` (Codex) on host port `${APP_PORT:-8080}`.
+- Verified backend + redis via compose: healthy, live Chicago → St. Louis plan, DEBUG False, Redis round-trip, no `.env` in the image (314 MB).
+- The production deploy (`deploy/`) is unchanged. README run instructions follow once the frontend image exists.
+
 ## Codex (GPT-6.3 Astra) Log
 
 ### 2026-12-19 — A1 browser guide cleanup
