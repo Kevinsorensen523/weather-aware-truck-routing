@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import RouteComparison from './RouteComparison.jsx'
-import { CalendarDays, Check, ChevronRight, Clock3, Edit3, List, MapPin, Milestone, ShieldCheck, Weight } from 'lucide-react'
+import { CalendarDays, Check, ChevronRight, Clock3, Copy, Edit3, List, MapPin, Milestone, ShieldCheck, Weight } from 'lucide-react'
 import { colors, dateTime, duration, levels, riskSegments, routeColors, unknown } from './planning.js'
+import { buildTripLink } from './tripLink.js'
 import { placeLabel } from './places.js'
 import { Checkpoints } from './Checkpoints.jsx'
 import { Alerts, Departures, RoadList, Timing } from './TripDetails.jsx'
@@ -69,12 +70,19 @@ function stopLabel(place) {
 
 export default function Routes({ plan, input, selected, select, onPoint, edit, replan, onRoad, road }) {
   const [listing, setListing] = useState(false)
+  const [copied, setCopied] = useState(false)
   const { routes } = plan
   const chosen = routes.find(route => route.route_id === selected)
   const best = routes.find(route => route.is_recommended)
   return <>
     <section className="trip">
-      <button className="edit" onClick={edit}><Edit3 size={14} />Edit trip</button>
+      <div className="trip-actions">
+        <button className="edit" onClick={async () => {
+          await navigator.clipboard.writeText(buildTripLink(input, window.location.href))
+          setCopied(true)
+        }}><Copy size={14} />{copied ? 'Copied' : 'Copy link'}</button>
+        <button className="edit" onClick={edit}><Edit3 size={14} />Edit trip</button>
+      </div>
       <div className="stops">
         <strong title={placeLabel(input.origin)}><i />{stopLabel(input.origin)}</strong>
         <strong title={placeLabel(input.destination)}><MapPin size={17} />{stopLabel(input.destination)}</strong>

@@ -8,6 +8,7 @@ import TripForm from './TripForm.jsx'
 import Routes from './Routes.jsx'
 import AppVersion from './AppVersion.jsx'
 import { colors, levels, planTrip, PlanServiceError, PlanValidationError } from './planning.js'
+import { parseTripLink } from './tripLink.js'
 import { stopName } from './places.js'
 import { sampleTrip } from './sample.js'
 import logo from '../truck.svg'
@@ -162,6 +163,17 @@ function App() {
       if (request.current === controller) setBusy(false)
     }
   }
+
+  useEffect(() => {
+    const shared = parseTripLink(window.location.href)
+    if (!shared.hasTripLink) return
+    if (Object.keys(shared.errors).length) {
+      setDraft(shared.input)
+      setError({ fields: shared.errors, general: '' })
+    } else {
+      submit(shared.input)
+    }
+  }, [])
 
   return <div className="app" data-theme={light ? 'light' : 'dark'}>
     <header>

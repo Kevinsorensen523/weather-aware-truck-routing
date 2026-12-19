@@ -50,7 +50,7 @@ export default function TripForm({ initial, onSubmit, onClose, error }) {
       </div>
       <label>Departure
         <span className="field">
-          <input type="datetime-local" {...validation('departure', 'Departure')} value={input.departure} {...bounds}
+          <input type="datetime-local" step="0.001" {...validation('departure', 'Departure')} value={input.departure} {...bounds}
             required onChange={e => update('departure', e.target.value)} />
         </span>
         {message('departure')}
@@ -75,8 +75,11 @@ export default function TripForm({ initial, onSubmit, onClose, error }) {
         {message('interval')}
       </fieldset>
       <label className="check">
-        <input type="checkbox" checked={input.restBreaks ?? true} onChange={e => update('restBreaks', e.target.checked)} />
-        <span>Include driver rest stops<small>FMCSA Hours of Service: 30-min break after 8 h, 10-h rest after 11 h of driving</small></span>
+        <input type="checkbox" checked={input.restBreaks ?? true} aria-invalid={!!issues.restBreaks}
+          aria-describedby={issues.restBreaks ? 'restBreaks-error' : undefined}
+          onChange={e => update('restBreaks', e.target.checked)} />
+        <span>Include driver rest stops<small>FMCSA Hours of Service: 30-min break after 8 h, 10-h rest after 11 h of driving</small>
+          {issues.restBreaks && <small className="field-error" id="restBreaks-error">{issues.restBreaks}</small>}</span>
       </label>
       {general && <p role="alert">{general}</p>}
       <button className="primary" type="submit">Compare routes <ArrowRight /></button>

@@ -67,7 +67,8 @@ aside { border-right: 1px solid var(--border); z-index: 1; background: var(--bas
 .drawer { height: 100%; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent }
 .sheet-toggle { display: none }
 .trip { padding: 24px 22px 20px; border-bottom: 1px solid var(--border) }
-.edit { float: right; border: 1px solid var(--border); padding: 7px 10px; border-radius: 8px; color: var(--accent); background: var(--card); font-size: 12px }
+.trip-actions { float: right; display: flex; gap: 6px }
+.edit { border: 1px solid var(--border); padding: 7px 10px; border-radius: 8px; color: var(--accent); background: var(--card); font-size: 12px }
 .edit:hover { border-color: var(--accent) }
 .stops { display: grid; gap: 10px; position: relative; padding-right: 10px }
 .stops strong { display: block; padding-left: 29px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 18px; letter-spacing: -.45px; line-height: 25px; font-weight: 650 }
