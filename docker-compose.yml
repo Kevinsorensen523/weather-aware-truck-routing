@@ -12,7 +12,8 @@ services:
       # set DJANGO_SECRET_KEY in your shell to override it.
       DJANGO_DEBUG: "false"
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-local-docker-review-only-not-a-real-secret}
-      DJANGO_ALLOWED_HOSTS: backend,localhost,127.0.0.1
+      # Add your LAN IP or host name here to open the app from another device.
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-backend,localhost,127.0.0.1}
       # Nginx in the frontend container is the one trusted proxy.
       NUM_PROXIES: "1"
       # Shared cache and throttle counters for both gunicorn workers.

@@ -4,3 +4,6 @@ playwright-report/
 test-results/
 Dockerfile
 .dockerignore
+# Never bake local env files into an image.
+.env*
+!.env.example

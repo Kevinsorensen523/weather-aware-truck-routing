@@ -60,7 +60,9 @@ docker compose up --build
 
 Open <http://localhost:8080>. The UI is at `/` and the API at `/api/`
 (for example <http://localhost:8080/api/health/>). Set `APP_PORT=9000` to use
-another port. Stop with `Ctrl+C`, then `docker compose down`.
+another port. To open it from another device, add that address to the allowed
+hosts, for example `DJANGO_ALLOWED_HOSTS=backend,localhost,192.168.1.20 docker compose up --build`.
+Stop with `Ctrl+C`, then `docker compose down`.
 
 | Service | Image | Role |
 |---|---|---|
