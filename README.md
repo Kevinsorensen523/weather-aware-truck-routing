@@ -1,13 +1,9 @@
 # Weather-Aware Truck Routing
 
-This is a full-stack assessment. A Django REST Framework backend returns up to
-three route options between two locations and scores each one for weather risk
-at the time the truck reaches each point. It then ranks the options
-safest-first. A React, Vite and Leaflet frontend will consume it.
-
-This phase delivers the **backend** (`backend/`) and its **pytest** suite.
-This README holds all of the project's documentation. [AGENT_LOG.md](AGENT_LOG.md)
-holds the work log.
+Skyhaul compares up to three driving routes using the truck's load, departure
+time and expected weather at each checkpoint. The React and Leaflet planner
+shows the route ranking from Django REST Framework and a separate hourly
+forecast for the trip corridor. See [AGENT_LOG.md](AGENT_LOG.md) for the handoff.
 
 ---
 
@@ -28,6 +24,11 @@ POST /api/routes/plan/
 
 | Path | Purpose |
 |---|---|
+| `frontend/src/main.jsx` | Trip form, API state, risk guide and route comparison |
+| `frontend/src/TripMap.jsx` | Leaflet routes, checkpoints, navigation and forecast controls |
+| `frontend/src/HeatmapLayer.js` | Canvas overlay with reusable risk gradients |
+| `frontend/src/planning.js` | Request mapping and hourly forecast preparation |
+| `frontend/src/sample.js` | Illustrative trip for repeatable UI checks |
 | `backend/config/` | `settings.py` (configured through environment variables), `urls.py`, `wsgi.py` |
 | `backend/routing/serializers.py` | Request validation |
 | `backend/routing/views.py` | Thin controllers |
@@ -54,6 +55,24 @@ source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 python manage.py runserver 8000
 ```
+
+Leave Django running. In another terminal at the repository root, use Node.js 22.12 or newer and npm.
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Open [the planner](http://127.0.0.1:5173/). Vite forwards `/api/` to
+`http://127.0.0.1:8000`. A production host must forward that path to Django
+and serve the built files from `frontend/dist/`. The basemap uses OpenStreetMap
+tiles and requires internet access. The initial sample trip uses illustrative
+geometry and weather. **Compare routes** always requests a fresh plan from
+Django, which may use its upstream caches.
+
+Run `npm test` and `npm run build` in `frontend/` to check the client contract,
+forecast frames and production bundle.
 
 Configuration comes from environment variables. All are optional in development
 (see `backend/.env.example`).
@@ -255,13 +274,27 @@ Expected:
 | More than 30 requests/min | 429 | `throttled` |
 | Upstream down or timing out | 502 / 504 | `upstream_unavailable` / `upstream_timeout` |
 
-### Step 8: How the results should appear to the driver (frontend UX)
+### Step 8 — Check the planner in a browser
 
-The backend returns everything the React and Leaflet UI needs to draw these
-views:
+1. Load the sample. Route A should be recommended with zero Severe and High miles.
+   Select Route B. Its line thickens while A retains the recommendation.
+2. Click the red checkpoint on Route C at mile 400. Expect Severe risk,
+   a local ETA, 50 mph wind, 0.27 in/hr rain and 0 in/hr snow.
+3. Move the forecast from 0h to 48h. The colored overlay changes.
+   Checkpoint dots, popups and rankings still describe the original arrival times.
+4. Choose a future local departure and click **Compare routes**.
+   The app converts local time to UTC. Check all available cards and the
+   recommendation explanation. OSRM may provide fewer than three alternatives.
+5. Submit identical locations. Expect a validation message and no old recommendation.
+   Choose **Load sample** to restore the example.
 
-| UI element | Source field | Expected behaviour |
-|---|---|---|
+The map and its `HeatmapLayer` live in React refs. The client transposes the
+point-by-hour risk matrix once per plan. Slider movement schedules a canvas redraw
+with the latest frame using `requestAnimationFrame`. Each known sample contributes
+a colored radial gradient. Higher risk draws last and missing samples are skipped.
+No API request, map rebuild or route redraw is needed to change forecast hours.
+
+---|---|---|
 | Trip form | request body | Origin, destination, departure date and time, load (lb), and a 10/25/50 mi selector. Field errors come from `error.details[field]`. |
 | Advisory banner | `advisory`, `recommended_route_id` | Green when a route is recommended. Red "No Travel, delay departure" when it is `null`. |
 | Route cards (ranked) | `routes[]` | `label`, ★ when `is_recommended`, distance, `duration_hours`, `arrival_eta`, a `max_risk_level` badge, and a bar of `segment_miles` per level. Mark a card "Not travelable" when `is_travelable` is false. |
