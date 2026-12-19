@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AlertTriangle, BedDouble, Clock3, Coffee, Route as RouteIcon } from 'lucide-react'
+import { AlertTriangle, BedDouble, ChevronDown, Clock3, Coffee, Route as RouteIcon } from 'lucide-react'
 import { colors, duration, hoursLabel, localTime, majorRoads, unknown } from './planning.js'
 
 const dayTime = new Intl.DateTimeFormat('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })
@@ -9,12 +9,28 @@ function miles(value) {
   return Math.round(value).toLocaleString('en-US')
 }
 
+// A collapsed section: one summary line, details on demand. Keeps the panel short.
+export function Fold({ icon, title, summary, label, children }) {
+  return <section className="fold" aria-label={label ?? title}>
+    <details>
+      <summary>{icon}<b>{title}</b><span>{summary}</span><ChevronDown size={15} className="fold-arrow" /></summary>
+      <div className="fold-body">{children}</div>
+    </details>
+  </section>
+}
+
+function departureSummary(options) {
+  const best = options.find(option => option.is_best)
+  if (!best) return 'No eligible time up to +24 h'
+  return best.offset_hours ? 'Leave +' + best.offset_hours + ' h: safer' : 'Requested time is safest'
+}
+
 // Would leaving later be safer? The API re-ranks every route for each offset.
 export function Departures({ plan, replan }) {
   const options = plan.departure_options ?? []
   if (!options.length) return null
-  return <section className="departures" aria-labelledby="departures-title">
-    <h3 id="departures-title"><Clock3 size={16} />Departure time</h3>
+  return <Fold icon={<Clock3 size={16} />} title="Departure time" summary={departureSummary(options)}>
+    <div className="departures">
     <p>{plan.departure_advice}</p>
     <ol>{options.map(option => {
       const level = option.max_risk_level
@@ -29,7 +45,8 @@ export function Departures({ plan, replan }) {
           <button onClick={() => replan(localTime(new Date(option.departure_datetime)))}>Plan this</button>}
       </li>
     })}</ol>
-  </section>
+    </div>
+  </Fold>
 }
 
 // Official NWS alerts that are active now. Supplementary: they never change the ranking.
@@ -59,10 +76,10 @@ export function Timing({ route, model }) {
   const stops = route.rest_stops ?? []
   if (route.driving_hours == null) return null
   const stopHours = Math.max(route.duration_hours - route.driving_hours, 0)
-  return <section className="timing" aria-label={route.label + ' timing'}>
-    <p><b>{hoursLabel(route.driving_hours)}</b> driving
-      {stops.length > 0 && <> + <b>{duration(stopHours * 3600)}</b> in {stops.length} stop{stops.length > 1 ? 's' : ''}</>}
-    </p>
+  const summary = hoursLabel(route.driving_hours) + ' driving' + (stops.length
+    ? ' + ' + duration(stopHours * 3600) + ' in ' + stops.length + ' stop' + (stops.length > 1 ? 's' : '') : '')
+  return <Fold icon={<Coffee size={15} />} title="Timing" summary={summary} label={route.label + ' timing'}>
+    <div className="timing">
     {stops.length > 0 && <ol>{stops.map(stop => <li key={stop.starts}>
       {stop.kind === 'rest' ? <BedDouble size={14} /> : <Coffee size={14} />}
       <span>{stop.kind === 'rest' ? '10-h rest' : '30-min break'} at mile {miles(stop.mile)}{stop.road && ' (' + stop.road + ')'}</span>
@@ -71,7 +88,8 @@ export function Timing({ route, model }) {
     <small className="model">ETAs use each road's speed, capped at {model?.truck_max_speed_mph ?? 65} mph for trucks
       {model?.rest_breaks === false ? ', without rest stops' : ', plus FMCSA rest stops (30 min after 8 h, 10 h after 11 h driving)'}.
       Weather is read at the forecast hour nearest each ETA.</small>
-  </section>
+    </div>
+  </Fold>
 }
 
 // The roads the route follows, in order. Choosing one highlights it on the map.
@@ -81,8 +99,10 @@ export function RoadList({ route, onRoad, active }) {
   if (!roads.length) return null
   const major = majorRoads(roads)
   const shown = all || !major.length ? roads : major
-  return <section className="roads" aria-labelledby={'roads-' + route.route_id}>
-    <h4 id={'roads-' + route.route_id}><RouteIcon size={15} />Roads on {route.label}</h4>
+  const names = (major.length ? major : roads).map(road => road.road)
+  const summary = [...new Set(names)].slice(0, 3).join(' · ') + ' · ' + roads.length + ' roads'
+  return <Fold icon={<RouteIcon size={15} />} title="Roads" summary={summary} label={'Roads on ' + route.label}>
+    <div className="roads">
     <ol>{shown.map(road => {
       const current = active?.routeId === route.route_id && active.from_mile === road.from_mile
       return <li key={road.from_mile + road.road}>
@@ -97,5 +117,6 @@ export function RoadList({ route, onRoad, active }) {
     {major.length > 0 && major.length < roads.length && <button className="link" onClick={() => setAll(!all)}>
       {all ? 'Show main roads only' : 'Show all ' + roads.length + ' roads and streets'}
     </button>}
-  </section>
+    </div>
+  </Fold>
 }

@@ -179,6 +179,11 @@
 - The forecast timeline was fixed at 48 h, so on long trips (Chicago → Seattle takes 69 h) the truck could not be moved to the arrival. The heatmap window is now `heatmap_hours()`: at least 48 h, enough for the slowest arrival rounded up to 6 h, at most 120 h. Slider ticks are placed by hour. Risk, ranking and checkpoint weather already covered the whole trip; only the map timeline changed. Short trips send the same requests as before (the storm replay still matches its fixture).
 - Version 1.3.0. Tests: backend 299 passed; frontend 30 unit and 23 E2E tests passed; build OK.
 
+### 2026-12-19 — Shorter route panel (branch `feat/compact-route-panel`)
+- Kevin found the left panel too long to scroll. The route cards now come first. **Timing**, **Roads** and **Departure time** start folded (native `<details>`) to a one-line summary, such as "Requested time is safest" or "10h 19m driving + 0h 30m in 1 stop". NWS alerts stay open because they are safety information. In the sample, Route B is now visible without scrolling.
+- Kevin also asked why some trips show one or two routes when "always 3" was expected. The brief says "up to 3 alternative route options". OSRM returns only the reasonable alternatives (Cheyenne → Rock Springs has only I-80). Under the cards, the panel now says that only one or two reasonable routes exist, rather than inventing detours.
+- Version 1.3.1. Tests: frontend 30 unit and 23 E2E tests passed; build OK.
+
 ## Codex (GPT-6.3 Astra) Log
 
 ### 2026-12-19 — A1 browser guide cleanup

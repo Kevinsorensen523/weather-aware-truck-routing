@@ -406,14 +406,19 @@ Expected:
    coordinates. Editing the label clears the selection.
    Choose a local departure within the next seven days and click **Compare routes**.
    The app converts local time to UTC. Check all available cards and the
-   recommendation explanation. OSRM may provide fewer than three alternatives.
+   recommendation explanation. The brief asks for up to three routes: OSRM returns
+   only the alternatives that are reasonable, so a trip may show one or two, and
+   the panel says so under the cards instead of inventing detours.
 5. Submit identical locations. Expect a validation message and no old recommendation.
-6. Check the trip details on the selected route card. **Departure time** lists
+6. Check the trip details. To keep the panel short, the route cards come first,
+   and **Timing**, **Roads** and **Departure time** start folded to a one-line
+   summary (for example "10h 19m driving + 0h 30m in 1 stop"). Click a summary
+   to open it. **Departure time**, below the cards, lists
    the requested time and +3/+6/+12/+24 h with the worst risk of the best route;
    a strictly safer later time is highlighted with **Plan this**. The timing
    block shows driving time plus rest stops (the sample's Route A takes a
    30-min break at mile 468 on I-70), and the stops appear on the map as `30m`
-   and `10h` pills. **Roads on Route A** lists the main roads in driving order;
+   and `10h` pills. **Roads** lists the main roads in driving order;
    click I-70 to highlight it on the map. Route C shows an illustrative NWS
    **High Wind Warning** for miles 300–450.
 7. Move the forecast slider: the truck glides along the road to the new hour
@@ -685,6 +690,7 @@ deploy, even without a bump.
 
 | Version | Release PR | Highlights |
 |---|---|---|
+| 1.3.1 | #39 | Shorter route panel: cards first, timing, roads and departure time folded to one line; a note when fewer than three routes exist |
 | 1.3.0 | #37 | Follow-truck driver view; the forecast timeline grows with long trips (up to 120 h) |
 | 1.2.2 | #35 | Opening loader; the first screen asks for a trip instead of showing sample data |
 | 1.2.1 | #33 | Map legend explains the `30m` break and `10h` rest pills |

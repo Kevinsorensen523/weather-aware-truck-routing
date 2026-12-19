@@ -258,11 +258,19 @@ test('gusts appear in the checkpoint forecast as supplementary information', asy
 
 test('route details show departure options, roads, rest stops and alerts', async ({ page }) => {
   const departures = page.getByRole('region', { name: 'Departure time' })
+  // Sections start folded to keep the panel short; the summary line is always visible.
+  await expect(departures).toContainText('Requested time is safest')
+  await departures.getByText('Departure time').click()
   await expect(departures).toContainText('already the safest')
   await expect(departures.getByRole('listitem')).toHaveCount(5)
 
+  const timing = page.getByRole('region', { name: 'Route A timing' })
+  await expect(timing).toContainText('driving + 0h 30m in 1 stop')
+  await timing.getByText('Timing', { exact: true }).click()
   await expect(page.getByText('30-min break at mile 468 (I-70)')).toBeVisible()
   const roads = page.getByRole('region', { name: 'Roads on Route A' })
+  await expect(roads).toContainText('I-70')
+  await roads.getByText('Roads', { exact: true }).click()
   await expect(roads.getByRole('button', { name: /I-70/ })).toBeVisible()
   await expect(roads.getByRole('button', { name: /North Speer Boulevard/ })).toHaveCount(0)
   await roads.getByRole('button', { name: /Show all 6 roads/ }).click()
