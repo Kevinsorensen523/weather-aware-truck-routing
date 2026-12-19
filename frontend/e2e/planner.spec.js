@@ -157,19 +157,41 @@ test('no stale recommendation on upstream error, empty results or No Travel', as
   await expect(page.locator('.card').getByText('Recommended', { exact: true })).toHaveCount(0)
 })
 
-test('route comparison sits below the cards and hides for a single route', async ({ page }) => {
+test('insufficient distinct routes keeps inputs, focuses trip feedback and replans', async ({ page }) => {
+  const sent = []
+  await page.route(planUrl, route => {
+    sent.push(route.request().postDataJSON())
+    if (sent.length === 1) return route.fulfill({ status: 422, json: {
+      success: false, data: null,
+      error: { code: 'insufficient_distinct_routes',
+        message: 'Three distinct routes could not be found. Try a different origin or destination.',
+        details: { required_routes: 3, found_routes: 1 } },
+    } })
+    return route.fulfill({ json: { success: true, data: sample() } })
+  })
+  await button(page, 'Edit trip').click()
+  const origin = field(page, 'Origin')
+  const destination = field(page, 'Destination')
+  const originValue = await origin.inputValue()
+  const destinationValue = await destination.inputValue()
+  await button(page, 'Compare routes').click()
+  const feedback = page.getByRole('dialog').getByText('Three distinct routes could not be found. Try a different origin or destination. Found 1 of 3.', { exact: true })
+  await expect(feedback).toBeFocused()
+  await expect(origin).toHaveValue(originValue)
+  await expect(destination).toHaveValue(destinationValue)
+  await expect(origin).toHaveAttribute('aria-invalid', 'false')
+  await expect(page.locator('.card')).toHaveCount(0)
+  await button(page, 'Compare routes').click()
+  await expect(page.locator('.card')).toHaveCount(3)
+  expect(sent).toHaveLength(2)
+})
+
+test('route comparison sits below the cards', async ({ page }) => {
   const comparison = page.locator('.route-comparison')
   await expect(comparison.locator('summary')).toHaveText('Route comparison')
   // Below the last route card, so the cards stay at the top of the panel.
   const lastCard = page.locator('.card').last()
   expect((await comparison.boundingBox()).y).toBeGreaterThan((await lastCard.boundingBox()).y)
-  const single = sample()
-  single.routes = single.routes.slice(0, 1)
-  await page.route(planUrl, route => route.fulfill({ json: { success: true, data: single } }))
-  await button(page, 'Edit trip').click()
-  await button(page, 'Compare routes').click()
-  await expect(page.getByText('Only one reasonable route exists')).toBeVisible()
-  await expect(comparison).toHaveCount(0)
 })
 
 test.describe('phone layout', () => {

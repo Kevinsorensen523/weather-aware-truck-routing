@@ -66,6 +66,12 @@ export class PlanValidationError extends Error {
   }
 }
 
+export function insufficientRoutesError(error) {
+  const found = error.details?.found_routes
+  const message = error.message + (found === undefined ? '' : ` Found ${found} of 3.`)
+  return new PlanValidationError({ message, details: { non_field_errors: [message] } })
+}
+
 const serviceMessages = {
   upstream_unavailable: 'A public routing, geocoding or weather service is not responding right now.',
   upstream_timeout: 'A public routing, geocoding or weather service took too long to answer.',
@@ -109,6 +115,7 @@ export async function planTrip(input, signal) {
   const body = await response.json().catch(() => null)
   if (!response.ok || !body?.success || !Array.isArray(body.data?.routes)) {
     const error = body?.error
+    if (error?.code === 'insufficient_distinct_routes') throw insufficientRoutesError(error)
     if (['validation_error', 'too_many_checkpoints', 'location_not_found'].includes(error?.code)) {
       throw new PlanValidationError(error)
     }
