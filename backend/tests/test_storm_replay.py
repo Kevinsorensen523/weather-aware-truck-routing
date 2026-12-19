@@ -20,6 +20,7 @@ import responses
 from django.test import override_settings
 from django.conf import settings
 
+from routing.services import osrm, planner
 from routing.services.planner import PlanRequest, plan_routes
 
 FIXTURE = Path(__file__).parent / "fixtures" / "storm_2026_03_12.json"
@@ -37,8 +38,14 @@ def storm():
 
 
 @pytest.fixture
-def replay(mocked, storm):
-    """Serve recorded responses; collect any request that was not recorded."""
+def replay(mocked, storm, monkeypatch):
+    """Serve recorded responses; collect any request that was not recorded.
+
+    The storm corridor has one road (I-80), so the live three-route search would
+    reject it. The replay feeds the recorded OSRM route straight to the planner to
+    keep testing the risk rules on real weather.
+    """
+    monkeypatch.setattr(planner.route_search, "find_three_routes", osrm.fetch_routes)
     recorded = {(c["service"], _params_key(c["params"])): c["body"] for c in storm["calls"]}
     misses: list[str] = []
 
