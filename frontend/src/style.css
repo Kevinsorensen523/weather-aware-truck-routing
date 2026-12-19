@@ -169,7 +169,10 @@ h2 span { font-size: 12px; background: var(--border); padding: 2px 7px; border-r
 input[type=range] { width: 100%; height: 23px; cursor: pointer; appearance: none; margin: 0; display: block; background: linear-gradient(to right, var(--blue) var(--progress), var(--border) var(--progress)) center / 100% 5px no-repeat }
 input[type=range]::-webkit-slider-thumb { appearance: none; width: 17px; height: 17px; background: var(--blue); border-radius: 50%; border: 2px solid white; box-shadow: 0 1px 6px #001e4677 }
 input[type=range]::-moz-range-thumb { background: var(--blue); border: 2px solid white; border-radius: 50% }
-.ticks { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); font-weight: 550 }
+.ticks { position: relative; height: 15px; font-size: 11px; color: var(--muted); font-weight: 550 }
+.ticks span { position: absolute; transform: translateX(-50%) }
+.ticks span:first-child { transform: none }
+.ticks span:last-child:not(:first-child) { transform: translateX(-100%) }
 .forecast small { display: block; text-align: center; font-size: 11px }
 
 /* Trip planner, guide and keyboard-accessible checkpoint details. */
@@ -373,3 +376,20 @@ label.check small { display: block; color: var(--muted); font-weight: 450; font-
   background: color-mix(in srgb,var(--gold) 8%,transparent); border-radius: 10px }
 .sample-note span { flex: 1; color: var(--text) }
 .sample-note button { color: var(--accent); font-size: 12.5px; padding: 0; white-space: nowrap }
+
+/* Follow-truck driver view */
+.controls button.on { color: var(--accent); background: color-mix(in srgb,var(--accent) 14%,transparent) }
+.driver { top: 80px; left: 22px; width: 290px; padding: 12px 14px; font-size: 13px; z-index: 2 }
+.driver-head { display: flex; align-items: center; gap: 7px; color: var(--accent) }
+.driver-head b { color: var(--text) }
+.driver-head span { color: var(--muted); font-size: 12px; margin-left: auto }
+.driver-head button.icon { width: 26px; height: 26px; min-height: 0; padding: 0; border: 0; background: none; color: var(--muted) }
+.driver-now { margin: 8px 0 6px; font-size: 16px; font-weight: 650; color: var(--text) }
+.driver ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px }
+.driver li { display: flex; gap: 9px; align-items: flex-start; line-height: 1.4 }
+.driver li > svg { color: var(--accent); margin-top: 15px; flex: none }
+.driver li small { display: block; color: var(--muted); font-size: 11px }
+.driver li em { display: block; font-style: normal; color: var(--muted); font-size: 12px }
+.driver .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px }
+.driver-note { display: block; margin-top: 9px; color: var(--muted); font-size: 11px }
+@media (max-width: 1040px) { .driver { top: auto; bottom: 150px; left: 12px; width: min(290px, calc(100% - 24px)) } }

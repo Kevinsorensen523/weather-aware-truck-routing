@@ -16,9 +16,20 @@ export function duration(seconds) {
   return Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm'
 }
 
+// Last forecast hour on the map timeline: 48 h, or longer for long trips (set by the API).
+export function forecastSpan(routes) {
+  return Math.max(48, ...routes.map(route => route.heatmap?.hour_offsets?.at(-1) ?? 0))
+}
+
+// Slider ticks: every 6 h up to 48 h, then wider so the labels never crowd.
+export function forecastTicks(span) {
+  const step = span <= 48 ? 6 : span <= 96 ? 12 : 24
+  return Array.from({ length: Math.floor(span / step) + 1 }, (_, i) => i * step)
+}
+
 export function forecastFrames(routes) {
   // Transpose the API's [point][hour] matrix once per plan.
-  const frames = Array.from({ length: 49 }, () => [])
+  const frames = Array.from({ length: forecastSpan(routes) + 1 }, () => [])
   for (const { heatmap } of routes) {
     heatmap.points.forEach(({ lat, lon }, point) => {
       heatmap.hour_offsets.forEach((hour, index) => {
@@ -237,4 +248,26 @@ export function versionLabel(info) {
   if (!info?.version) return ''
   const commit = info.commit && info.commit !== 'unknown' ? ' · ' + info.commit : ''
   return 'v' + info.version + commit
+}
+
+// What a driver needs next, at a moment of the trip (seconds after departure).
+export function driverView(route, seconds) {
+  const state = truckAt(route, seconds)
+  const { mile } = state
+  const total = route.checkpoints?.at(-1)?.mile ?? 0
+  const roads = route.roads ?? []
+  const road = roadAt(route, mile)
+  const nextRoad = roads.find(r => r.from_mile > mile + 0.05 && r.road !== road) ?? null
+  const ahead = (route.checkpoints ?? []).find(point => point.mile > mile + 0.05) ?? null
+  const stop = (route.rest_stops ?? []).find(s => s.mile > mile + 0.05 || (state.stop && s === state.stop)) ?? null
+  return {
+    ...state,
+    road,
+    nextRoad: nextRoad && { road: nextRoad.road, inMiles: nextRoad.from_mile - mile },
+    checkpoint: ahead && { point: ahead, inMiles: ahead.mile - mile },
+    stop: state.stop,
+    nextStop: state.stop ? null : stop && { stop, inMiles: stop.mile - mile },
+    remainingMiles: Math.max(0, total - mile),
+    arrival: route.arrival_eta || route.checkpoints?.at(-1)?.eta || null,
+  }
 }
