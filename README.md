@@ -49,6 +49,31 @@ POST /api/routes/plan/
 
 ## 2. Setup
 
+### Quick start with Docker (one command)
+
+Requirements: Docker with Compose v2, and internet access for the public
+routing, geocoding and weather services.
+
+```bash
+docker compose up --build
+```
+
+Open <http://localhost:8080>. The UI is at `/` and the API at `/api/`
+(for example <http://localhost:8080/api/health/>). Set `APP_PORT=9000` to use
+another port. Stop with `Ctrl+C`, then `docker compose down`.
+
+| Service | Image | Role |
+|---|---|---|
+| `frontend` | `frontend/Dockerfile` (Node build, then Nginx) | Serves the built app on port 80 inside the network and proxies `/api/` to the backend |
+| `backend` | `backend/Dockerfile` (Python 3.12, gunicorn) | Django API on port 8000, `DJANGO_DEBUG=false`, runs as a non-root user |
+| `redis` | `redis:7-alpine` | Shared cache and throttle counters (`REDIS_URL`) |
+
+The compose file uses a placeholder secret key for local review; export
+`DJANGO_SECRET_KEY` to override it. The live test server does not use Docker
+(see section 8).
+
+### Manual setup
+
 Requirements: Python 3.11 or later, and internet access for the live API (the tests need none).
 
 ```bash
