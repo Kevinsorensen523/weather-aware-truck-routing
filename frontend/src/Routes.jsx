@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import RouteComparison from './RouteComparison.jsx'
+import { instant } from './timeZone.js'
 import { CalendarDays, Check, ChevronRight, Clock3, Copy, Edit3, List, MapPin, Milestone, ShieldCheck, Weight } from 'lucide-react'
 import { colors, dateTime, duration, levels, riskSegments, routeColors, unknown } from './planning.js'
 import { buildTripLink } from './tripLink.js'
 import { placeLabel } from './places.js'
 import { Checkpoints } from './Checkpoints.jsx'
-import { Alerts, Departures, RoadList, Timing } from './TripDetails.jsx'
+import { Alerts, Avoid, Departures, RoadList, Timing } from './TripDetails.jsx'
 
 function RiskStrip({ route, onPoint }) {
   const [active, setActive] = useState(0)
@@ -56,6 +57,7 @@ function RouteCard({ route, selected, select, advisory, onPoint, openList, plan,
     {miles.Unknown > 0 && <small>{miles.Unknown} mi with unknown weather</small>}
     {route.is_recommended && <p className="reason"><ShieldCheck size={17} />{advisory}</p>}
     {(route.alerts?.length > 0 || selected) && <Alerts route={route} status={selected ? plan.alerts_status : 'ok'} />}
+    {selected && <Avoid route={route} />}
     {selected && <Timing route={route} model={plan.timing_model} />}
     {selected && <RoadList route={route} onRoad={onRoad} active={road} />}
     {selected && <button className="show-list" onClick={openList}>
@@ -114,8 +116,7 @@ export default function Routes({ plan, input, selected, select, onPoint, edit, r
         <strong title={placeLabel(input.destination)}><MapPin size={17} />{stopLabel(input.destination)}</strong>
       </div>
       <div className="params">
-        <span title="Local departure"><CalendarDays />{new Date(input.departure).toLocaleString('en-US',
-          { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
+        <span title="Departure"><CalendarDays />{dateTime.format(instant(input.departure))}</span>
         <span title="Load weight"><Weight />{Number(input.load).toLocaleString('en-US')} lb</span>
         <span title="Sampling interval"><Milestone />{input.interval} mi</span>
         <span title="Hours-of-Service rest stops in the ETAs">{input.restBreaks === false ? 'No rest stops' : 'HOS stops'}</span>

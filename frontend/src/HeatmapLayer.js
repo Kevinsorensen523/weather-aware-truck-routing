@@ -52,11 +52,15 @@ export class HeatmapLayer extends L.Layer {
     }
   }
 
+  // Keep the forecast readable at both continental and street scales.
+  radius() {
+    return Math.round(Math.min(110, Math.max(15, 42 * 2 ** ((this._map.getZoom() - 6.5) / 2))))
+  }
+
   draw() {
     const ctx = this.canvas.getContext('2d')
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height)
-    // Keep the forecast readable at both continental and street scales.
-    const r = Math.round(Math.min(110, Math.max(15, 42 * 2 ** ((this._map.getZoom() - 6.5) / 2))))
+    const r = this.radius()
     for (const { lat, lon, level } of this.points) {
       const { x, y } = this._map.latLngToContainerPoint([lat, lon])
       ctx.drawImage(this.stamps[level], x - r, y - r, 2 * r, 2 * r)

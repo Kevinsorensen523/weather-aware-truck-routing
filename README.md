@@ -34,7 +34,9 @@ POST /api/routes/plan/
 | `frontend/src/main.jsx` | Planner state, theme and risk guide |
 | `frontend/src/TripForm.jsx`, `PlaceField.jsx`, `places.js` | Trip inputs and US place suggestions |
 | `frontend/src/Routes.jsx`, `Checkpoints.jsx` | Route comparison, risk strips and accessible arrival forecasts |
-| `frontend/src/TripDetails.jsx` | Departure-time options, NWS alerts, trip timing with rest stops, and the road list |
+| `frontend/src/TripDetails.jsx` | Departure-time options, NWS alerts, when to avoid, trip timing with rest stops, and the road list |
+| `frontend/src/avoid.js` | "When to avoid" windows: stretches and hours forecast at High or worse, from the heatmap |
+| `frontend/src/timeZone.js` | The chosen US time zone (Pacific, Mountain, Central, Eastern): reading the departure and showing every time |
 | `frontend/src/TripMap.jsx`, `Forecast.jsx` | Leaflet routes, checkpoints, navigation and forecast controls |
 | `frontend/src/HeatmapLayer.js` | Canvas overlay with reusable risk gradients |
 | `frontend/src/planning.js` | Request mapping and hourly forecast preparation |
@@ -460,6 +462,16 @@ Expected:
     request. Edit a stop, replan, then refresh and confirm the edited trip stays.
     If clipboard access is unavailable, **Copy this link** shows the link in a
     selected, read-only field.
+15. Open **New trip**. Under Departure the form names the zone and its UTC
+    offset, for example "US Central Time (CST, UTC−6)". Choose **US Pacific
+    Time**: the typed clock time stays, is read as Pacific, and every time in
+    the plan is shown in Pacific. The choice is kept across visits.
+16. Click a heatmap glow away from the route line. The popup shows the glow's
+    risk at the slider hour, the risk when the truck passes that point (the one
+    that ranks routes), and that point's High-or-worse hours.
+17. Select a route and open **When to avoid**. Each stretch forecast at High or
+    worse in the next 48 h is listed with its road, miles and hours. "Your ETA
+    falls inside" marks the ones this plan actually drives through.
 
 For keyboard navigation, select a route and open its checkpoint list. Each
 entry shows the arrival forecast, condition levels and risk drivers. Use
@@ -738,6 +750,7 @@ deploy, even without a bump.
 
 | Version | Release PR | Highlights |
 |---|---|---|
+| 1.6.2 | #65 | US time zone in the trip form with its UTC offset; clickable heatmap (risk at the slider hour vs when the truck passes); "When to avoid" per route |
 | 1.6.1 | #60, #63 | Share-link polish (label length limit, refocused copy field); sample heatmap matches the checkpoint the truck is passing |
 | 1.6.0 | #52, #53, #55, #58, #59 | Rules check proves each brief rule; share-trip links; wider three-route search (15 of 18 test trips) |
 | 1.5.0 | #49, #50, #51 | Require three distinct routes (422 when fewer exist); keep trips after refresh; slower truck playback with speeds up to 8× |

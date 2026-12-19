@@ -47,8 +47,8 @@ test('arrival strip uses the more severe known endpoint and actual segment lengt
   assert.equal(segments[3].point, points[3])
 })
 
-test('departure bounds use the browser timezone over a seven-day window', () => {
-  const now = new Date(2026, 0, 30, 8, 5)
+test('departure bounds use the chosen US zone over a seven-day window', () => {
+  const now = new Date('2026-01-30T14:05:00Z')
   assert.deepEqual(departureWindow(now), { min: '2026-01-30T08:05', max: '2026-02-06T08:05' })
 })
 
