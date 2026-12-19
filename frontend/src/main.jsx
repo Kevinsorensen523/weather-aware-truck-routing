@@ -1,14 +1,15 @@
-import { useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import {
-  ArrowDownUp, BadgeCheck, CircleDot, CircleHelp, Clock3, FlaskConical,
-  LoaderCircle, MapPin, Route, ShieldCheck, Truck, Weight, X,
-} from 'lucide-react'
+import { ChevronDown, CircleHelp, FlaskConical, Moon, Plus, Route, Sun, X } from 'lucide-react'
 import 'leaflet/dist/leaflet.css'
 import './style.css'
 import TripMap from './TripMap.jsx'
-import { colors, duration, levels, planTrip, routeColors } from './planning.js'
+import TripForm from './TripForm.jsx'
+import Routes from './Routes.jsx'
+import { colors, levels, planTrip } from './planning.js'
+import { stopName } from './places.js'
 import { sampleTrip } from './sample.js'
+import logo from '../truck.svg'
 
 function RiskGuide() {
   const dialog = useRef(null)
@@ -18,9 +19,9 @@ function RiskGuide() {
     ['≥55', '>1', '>3'],
   ]
   return <>
-    <button onClick={() => dialog.current.showModal()}><CircleHelp size={17} /> Risk guide</button>
+    <button aria-label="Risk guide" onClick={() => dialog.current.showModal()}><CircleHelp size={17} /><span>Risk guide</span></button>
     <dialog ref={dialog} aria-labelledby="guide-title">
-      <button aria-label="Close guide" onClick={() => dialog.current.close()}><X /></button>
+      <button className="icon" aria-label="Close guide" onClick={() => dialog.current.close()}><X /></button>
       <h2 id="guide-title">Weather risk guide</h2>
       <p>Each checkpoint takes the highest risk at arrival. Gray means weather is unavailable.</p>
       <table>
@@ -33,171 +34,116 @@ function RiskGuide() {
       <p>Above 30,000 lb, winds from 45 to under 55 mph mean No Travel. Above 40,000 lb, winds from 35 to under 45 mph mean Severe.</p>
       <p>Average risk uses a 0–4 scale weighted by miles with known weather. Route ranking compares Severe miles, High miles, average risk, then travel time.</p>
       <p>The heatmap starts at the departure hour. Scrubbing changes the overlay only. Checkpoints and rankings stay tied to the original trip.</p>
+      <p>Routes use a driving profile and do not account for truck restrictions.</p>
     </dialog>
   </>
 }
 
-function TripForm({ input, setInput, busy, reset, submit, error }) {
-  const field = name => ({ value: input[name], onChange: e => setInput({ ...input, [name]: e.target.value }) })
-  return <form onSubmit={submit}>
-    <div className="section-title">
-      <h1>Trip details</h1>
-      <button type="button" className="text-link" onClick={reset}>Clear</button>
-    </div>
-    <fieldset disabled={busy}>
-      <div className="locations">
-        <label>Origin
-          <span className="field"><CircleDot className="origin" />
-            <input {...field('origin')} placeholder="City, state or coordinates" maxLength={200} required />
-          </span>
-        </label>
-        <button type="button" className="swap" aria-label="Swap origin and destination"
-          onClick={() => setInput({ ...input, destination: input.origin, origin: input.destination })}>
-          <ArrowDownUp size={16} />
-        </button>
-        <label>Destination
-          <span className="field"><MapPin className="destination" />
-            <input {...field('destination')} placeholder="City, state or coordinates" maxLength={200} required />
-          </span>
-        </label>
-      </div>
-      <label>Departure <small>Local time</small>
-        <span className="field"><input type="datetime-local" {...field('departure')} required /></span>
-      </label>
-      <label>Load weight
-        <span className="field"><Weight /><input type="number" {...field('load')} min="0" max="80000"
-          step="any" required placeholder="0–80,000" /><span>lb</span></span>
-      </label>
-      <div>
-        <span className="label">Sampling interval</span>
-        <div className="interval" role="group" aria-label="Sampling interval">
-          {[10, 25, 50].map(interval => <button key={interval} type="button"
-            aria-pressed={input.interval === interval} onClick={() => setInput({ ...input, interval })}>
-            {interval} mi
-          </button>)}
-        </div>
-      </div>
-      <button className="submit" type="submit">
-        {busy ? <><LoaderCircle className="spin" /> Checking weather…</> : <><Route /> Compare routes</>}
-      </button>
-    </fieldset>
-    {error && <p className="alert" role="alert">{error}</p>}
-  </form>
-}
-
-function Results({ plan, selected, onSelect, busy, error }) {
-  const { routes } = plan
-  if (!routes.length) return <section className="empty" role="status">
-    <Route size={30} />
-    <h2>{busy ? 'Planning your trip…' : error ? 'Trip could not be planned' :
-      plan.request ? 'No routes found' : 'Ready to plan a trip'}</h2>
-    <p>{busy ? 'Looking up routes and weather at each checkpoint.' :
-      'Enter two different locations and compare routes to see the results here.'}</p>
-  </section>
-  const best = routes.find(r => r.is_recommended)
-  return <section className="results">
-    <div className="section-title">
-      <h2>Route comparison</h2>
-      <span className="count">{routes.length}</span>
-      {plan.sample && <span className="sample"><FlaskConical size={14} /> Sample data</span>}
-      <span className="note">Checkpoint risk is based on arrival time</span>
-    </div>
-    <div className="cards">
-      {routes.map(route => {
-        const id = route.route_id
-        const miles = route.segment_miles
-        return <button className="card" key={id} style={{ '--route': routeColors[id] }}
-          onClick={() => onSelect(id)} aria-pressed={selected === id}>
-          <span className="card-heading">
-            <i className={route.is_recommended ? 'solid' : ''} />
-            <strong>{route.label}</strong>
-            {route.is_recommended && <span className="badge"><BadgeCheck size={15} /> Recommended</span>}
-            {!route.is_travelable && <span className="badge danger">{miles['No Travel'] ? 'No Travel' : 'Unavailable'}</span>}
-          </span>
-          <span className="travel"><Clock3 size={16} />{duration(route.duration_seconds)}
-            <b>·</b> {route.distance_miles.toLocaleString('en-US', { maximumFractionDigits: 1 })} mi
-            {route.summary && <span title={route.summary}>via {route.summary}</span>}
-          </span>
-          <span className="metrics">
-            <span>Severe<strong>{miles.Severe} mi</strong></span>
-            <span>High<strong>{miles.High} mi</strong></span>
-            <span>Avg. risk<strong>{route.average_risk == null ? 'Unknown' : route.average_risk.toFixed(2)}</strong></span>
-          </span>
-          {miles.Unknown > 0 && <small>{miles.Unknown} mi with unknown weather</small>}
-        </button>
-      })}
-    </div>
-    <div className={'advisory' + (best ? '' : ' alert')} role="status">
-      <ShieldCheck size={19} />{plan.advisory}
-      {routes.length < 3 && ' Only ' + routes.length + (routes.length === 1 ? ' route was' : ' routes were') + ' available.'}
-    </div>
-  </section>
-}
+const empty = { routes: [] }
 
 function App() {
-  const [initial] = useState(sampleTrip)
-  const [input, setInput] = useState(initial.input)
-  const [plan, setPlan] = useState(initial.plan)
+  const [trip, setTrip] = useState(sampleTrip)
+  const [draft, setDraft] = useState(null)
   const [selected, setSelected] = useState(0)
+  const [focus, setFocus] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [light, setLight] = useState(false)
+  const [expanded, setExpanded] = useState(true)
   const request = useRef(null)
   const [planId, setPlanId] = useState(0)
+  const { input, plan } = trip
+  const names = useMemo(() => [stopName(input.origin, 'Origin'), stopName(input.destination, 'Destination')], [input])
+  const close = useCallback(() => setFocus(null), [])
+  const select = useCallback(id => { setSelected(id); setFocus(null) }, [])
+  const openPoint = useCallback((route, point, center = false) => {
+    setSelected(route.route_id)
+    setFocus({ route, point, center })
+    if (center && matchMedia('(max-width: 760px)').matches) window.scrollTo({ top: 0 })
+  }, [])
 
   function show(next) {
-    setPlan(next)
+    setTrip(next)
     setPlanId(id => id + 1)
-    setSelected(next.routes[0]?.route_id)
+    select(next.plan.routes[0]?.route_id)
+    setExpanded(true)
   }
 
-  function reset(sample) {
+  function loadSample() {
     request.current?.abort()
     setBusy(false)
     setError('')
-    const next = sampleTrip()
-    setInput(sample ? next.input : { ...next.input, origin: '', destination: '', load: '', interval: 25 })
-    show(sample ? next.plan : { routes: [] })
+    setDraft(null)
+    show(sampleTrip())
   }
 
-  async function submit(event) {
-    event.preventDefault()
+  function edit(newTrip) {
+    const defaults = sampleTrip().input
+    setDraft(newTrip ? { ...defaults, origin: '', destination: '', load: '', interval: 25 } : input)
+    setError('')
+    close()
+  }
+
+  async function submit(values) {
     const controller = new AbortController()
     request.current = controller
     const timeout = setTimeout(() => controller.abort('timeout'), 90000)
-    setError('')
+    setDraft(null)
     setBusy(true)
-    show({ routes: [] })
+    setError('')
+    show({ input: values, plan: empty })
     try {
-      const result = await planTrip(input, controller.signal)
-      if (!controller.signal.aborted) show(result)
-    } catch (error) {
-      if (controller.signal.reason === 'timeout') setError('Planning timed out. Try a wider sampling interval.')
-      else if (!controller.signal.aborted) setError(error instanceof TypeError
-        ? 'Cannot reach the route service. Check your connection and try again.' : error.message)
+      const result = await planTrip(values, controller.signal)
+      if (!controller.signal.aborted) show({ input: values, plan: result })
+    } catch (failure) {
+      if (request.current !== controller) return
+      if (controller.signal.aborted && controller.signal.reason !== 'timeout') return
+      setDraft(values)
+      setError(controller.signal.reason === 'timeout' ? 'Planning timed out. Try a wider sampling interval.'
+        : failure instanceof TypeError ? 'Cannot reach the route service. Check your connection and try again.'
+        : failure.message)
     } finally {
       clearTimeout(timeout)
       if (request.current === controller) setBusy(false)
     }
   }
 
-  return <>
+  return <div className="app" data-theme={light ? 'light' : 'dark'}>
     <header>
-      <div className="brand"><span><Truck size={24} /></span>Skyhaul</div>
-      <span className="subtitle">Weather-aware truck routing</span>
+      <div className="brand"><img src={logo} alt="" />Skyhaul</div>
+      <h1><Route size={17} />Route planner</h1>
       <nav>
-        <button className={plan.sample ? "showing-sample" : ""} onClick={() => reset(true)}><FlaskConical size={16} />{plan.sample ? 'Sample trip' : 'Load sample'}</button>
+        <button className={plan.sample ? 'demo' : ''} onClick={loadSample}>
+          <FlaskConical size={16} />{plan.sample ? 'Sample data' : 'Load sample'}
+        </button>
         <RiskGuide />
+        <button className="icon" aria-label={light ? 'Dark mode' : 'Light mode'} onClick={() => setLight(!light)}>
+          {light ? <Moon /> : <Sun />}
+        </button>
+        <button className="primary" disabled={busy} onClick={() => edit(true)}><Plus />New trip</button>
       </nav>
     </header>
     <main>
-      <div className="workspace">
-        <TripForm {...{ input, setInput, busy, submit, error }} reset={() => reset(false)} />
-        <TripMap routes={plan.routes} selected={selected} onSelect={setSelected} planId={planId} />
-      </div>
-      <Results {...{ plan, selected, busy, error }} onSelect={setSelected} />
-      <footer>For trip planning only. Routes use a driving profile and do not account for truck restrictions.</footer>
+      <aside>
+        <button className="sheet-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          Trip details <ChevronDown size={18} />
+        </button>
+        <div className="drawer">
+          {plan.routes.length > 0 ? <Routes key={planId} {...{ plan, input, selected, select }}
+            onPoint={(route, point) => openPoint(route, point, true)} edit={() => edit(false)} />
+            : <section className="empty" role="status">
+              <h2>{busy ? 'Planning your trip…' : error ? 'Trip could not be planned' : 'No routes found'}</h2>
+              {busy ? <><p>Checking weather at each arrival time.</p><div className="skeleton" />
+                <div className="skeleton" /><button onClick={loadSample}>Cancel and load sample</button></> :
+                <><p>{error || 'Try another departure or destination.'}</p>
+                  <button className="primary" onClick={() => edit(false)}>Edit trip</button></>}
+            </section>}
+        </div>
+      </aside>
+      <TripMap routes={plan.routes} {...{ selected, select, names, focus, close, planId }} onPoint={openPoint} />
     </main>
-  </>
+    {draft && <TripForm initial={draft} error={error} onClose={() => setDraft(null)} onSubmit={submit} />}
+  </div>
 }
 
 createRoot(document.getElementById('root')).render(<App />)
