@@ -163,6 +163,12 @@
 - Version: `backend/VERSION` (1.2.0) plus the deployed commit (read from `.git`, or `APP_COMMIT`) in `/api/health/` and the header, e.g. `v1.2.0 · 2852b6c`. README section 7 lists the releases.
 - Tests: backend 287 passed; frontend 28 unit and 18 E2E tests passed; build OK.
 
+### 2026-12-19 — Honest first screen and opening loader (branch `fix/no-sample-on-landing`)
+- Kevin said the live page looked fake: it opened straight onto the illustrative Denver → Kansas City sample. The first screen now asks for a trip (**Plan a trip**, **View sample trip**) with an empty map. When the sample is loaded, a gold note says the weather is illustrative and offers **Plan a real trip**.
+- A static loader in `index.html` (logo and progress bar) covers the page until the bundle mounts, stays at least 0.6 s so it does not flicker, then fades out. It respects `prefers-reduced-motion`.
+- E2E setup now loads the sample explicitly; `e2e/landing.spec.js` covers the first screen, the sample note and the loader. Version 1.2.2.
+- Tests: frontend 28 unit and 22 E2E tests passed; build OK.
+
 ## Codex (GPT-6.3 Astra) Log
 
 ### 2026-12-19 — A1 browser guide cleanup

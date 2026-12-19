@@ -10,8 +10,24 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>Skyhaul · Weather-aware truck routing</title>
+    <style>
+      /* Shown before the JavaScript bundle runs; the app fades it out on mount. */
+      #splash { position: fixed; inset: 0; z-index: 9999; display: grid; place-content: center; justify-items: center;
+        gap: 14px; background: #0c121d; color: #e8eef7; font: 600 20px system-ui, sans-serif; transition: opacity .35s ease }
+      #splash.done { opacity: 0; pointer-events: none }
+      #splash i { width: 120px; height: 3px; border-radius: 3px; overflow: hidden; background: #1e2a3b; position: relative }
+      #splash i::after { content: ''; position: absolute; inset: 0; width: 40%; border-radius: 3px; background: #3b82f6;
+        animation: splash 1.1s ease-in-out infinite }
+      @keyframes splash { from { transform: translateX(-100%) } to { transform: translateX(250%) } }
+      @media (prefers-reduced-motion: reduce) { #splash i::after { animation: none; width: 100% } }
+    </style>
   </head>
   <body>
+    <div id="splash" role="status" aria-label="Loading Skyhaul">
+      <img src="/favicon.svg" alt="" width="56" height="56" />
+      <b>Skyhaul</b>
+      <i></i>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
