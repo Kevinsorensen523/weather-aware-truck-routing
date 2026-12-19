@@ -64,7 +64,7 @@ export function glowDetails(routes, { routeId, point }, hour) {
     Math.abs(c.mile - spot.mile) < Math.abs(best.mile - spot.mile) ? c : best, route.checkpoints[0])
   const index = route.heatmap.hour_offsets.indexOf(hour)
   return {
-    route, mile: spot.mile, lat: spot.lat, lon: spot.lon,
+    route, point, mile: spot.mile, lat: spot.lat, lon: spot.lon,
     level: index < 0 ? null : route.heatmap.risk[point][index],
     time: route.heatmap.hours[index] ?? null,
     checkpoint, passLevel: checkpoint?.risk?.overall?.level ?? null,

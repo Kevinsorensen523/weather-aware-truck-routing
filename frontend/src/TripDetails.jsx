@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { AlertTriangle, BedDouble, ChevronDown, Clock3, Coffee, Route as RouteIcon } from 'lucide-react'
-import { colors, duration, hoursLabel, localTime, majorRoads, unknown } from './planning.js'
+import { AlertTriangle, BedDouble, ChevronDown, Clock3, Coffee, OctagonAlert, Route as RouteIcon } from 'lucide-react'
+import { colors, duration, hoursLabel, levels, localTime, majorRoads, unknown } from './planning.js'
+import { avoidWindows } from './avoid.js'
 import { zoneFormat } from './timeZone.js'
 
 // Looked up on each call, so times follow the chosen US zone.
@@ -71,6 +72,30 @@ export function Alerts({ route, status }) {
       {alert.area && <small title={alert.area}>{alert.area}</small>}
     </li>)}</ul>
   </section>
+}
+
+const AVOID_SHOWN = 6
+
+// Stretches forecast at High or worse in the next 48 h, and when, so a driver can time around them.
+export function Avoid({ route }) {
+  const windows = avoidWindows(route)
+  const onPlan = windows.filter(w => w.onPlan).length
+  const summary = !windows.length ? 'Nothing High or worse in the forecast'
+    : windows.length + ' stretch' + (windows.length > 1 ? 'es' : '') + (onPlan ? ' · ' + onPlan + ' on this plan' : ' · none on this plan')
+  return <Fold icon={<OctagonAlert size={15} />} title="When to avoid" summary={summary} label={'When to avoid on ' + route.label}>
+    <div className="avoid">
+      {windows.length > 0 && <ol>{windows.slice(0, AVOID_SHOWN).map(w => <li key={w.fromMile + w.start}
+        className={w.onPlan ? 'on-plan' : ''} style={{ '--level': colors[w.level] }}>
+        <b>{levels[w.level]}</b>
+        <span>{w.road ? w.road + ' · ' : ''}{w.fromMile === w.toMile ? 'mile ' + miles(w.fromMile)
+          : 'miles ' + miles(w.fromMile) + '–' + miles(w.toMile)}</span>
+        <small>{dayTime.format(new Date(w.start))} – {dayTime.format(new Date(w.end))}
+          {w.onPlan && <em> · your ETA falls inside</em>}</small>
+      </li>)}</ol>}
+      {windows.length > AVOID_SHOWN && <small>and {windows.length - AVOID_SHOWN} more later in the forecast</small>}
+      <small className="model">From the hourly forecast at the heatmap points; a later or earlier departure can miss them.</small>
+    </div>
+  </Fold>
 }
 
 // Where the time goes: driving at truck speed plus Hours-of-Service stops.

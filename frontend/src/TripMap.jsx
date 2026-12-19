@@ -6,6 +6,7 @@ import { HeatmapLayer } from './HeatmapLayer.js'
 import { colors, dateTime, glowAt, glowDetails, levels, positionAlong, roadAt, routeColors, secondsAtHour, sliceAlong, tripKnots, truckAt, unknown } from './planning.js'
 import { Weather } from './Checkpoints.jsx'
 import Forecast from './Forecast.jsx'
+import { pointWindows } from './avoid.js'
 import { zoneFormat } from './timeZone.js'
 import DriverPanel from './DriverPanel.jsx'
 
@@ -129,11 +130,14 @@ function GlowPopup({ map, details, hour, close }) {
     return () => { popup.off('remove', close); popup.remove() }
   }, [map, box, lat, lon, close])
   const { route, mile, level, time, checkpoint, passLevel } = details
+  const risky = pointWindows(route, details.point)
   return createPortal(<div className="point-popup glow-popup">
     <button aria-label="Close heatmap point" onClick={close}><X size={16} /></button>
     <small>{route.label} · mile {Math.round(mile)}</small>
     <p><span>Glow at +{hour}h{time && <> · {dateTime.format(new Date(time))}</>}</span><Level level={level} /></p>
     <p><span>When the truck passes · {dateTime.format(new Date(checkpoint.eta))}</span><Level level={passLevel} /></p>
+    {risky.length > 0 && <p><span>High or worse here</span>{risky.map(w => <b key={w.start} className="glow-window">
+      {levels[w.level]} · {dateTime.format(new Date(w.start))} – {dateTime.format(new Date(w.end))}</b>)}</p>}
     <em>Routes are ranked on the weather when the truck passes.</em>
   </div>, box)
 }

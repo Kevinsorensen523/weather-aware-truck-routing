@@ -449,3 +449,11 @@ label.check small { display: block; color: var(--muted); font-weight: 450; font-
 .glow-level { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-size: 14px }
 .glow-level i { width: 10px; height: 10px; border-radius: 50% }
 .glow-popup em { display: block; margin-top: 8px; font-size: 11px; color: var(--muted) }
+.avoid ol { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none }
+.avoid li { display: grid; gap: 2px; padding: 8px 10px; border-left: 3px solid var(--level); border-radius: 6px; background: var(--field); font-size: 12px }
+.avoid li b { color: var(--level) }
+.avoid li small, .avoid > small { color: var(--muted); font-size: 11px }
+.avoid li.on-plan { outline: 1px solid var(--level) }
+.avoid li em { font-style: normal; font-weight: 600; color: var(--text) }
+.avoid > small { display: block; margin-top: 8px }
+.glow-window { font-size: 12px; font-weight: 600; color: var(--text) }

@@ -54,3 +54,14 @@ test('clicking the heatmap shows the risk at the chosen hour and when the truck 
   await page.getByRole('button', { name: 'Close heatmap point' }).click()
   await expect(popup).toHaveCount(0)
 })
+
+test('the selected route lists when to avoid each High or worse stretch', async ({ page }) => {
+  await page.getByRole('button', { name: /Route C/ }).first().click()
+  const fold = page.locator('details').filter({ hasText: 'When to avoid' })
+  await fold.locator('summary').click()
+  const items = fold.locator('.avoid li')
+  await expect(items.first()).toBeVisible()
+  await expect(items.first()).toContainText(/High|Severe/)
+  await expect(items.first()).toContainText(/mile/)
+  await expect(fold).toContainText(/on this plan/)
+})

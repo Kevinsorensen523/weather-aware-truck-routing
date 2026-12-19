@@ -6,7 +6,7 @@ import { colors, dateTime, duration, levels, riskSegments, routeColors, unknown 
 import { buildTripLink } from './tripLink.js'
 import { placeLabel } from './places.js'
 import { Checkpoints } from './Checkpoints.jsx'
-import { Alerts, Departures, RoadList, Timing } from './TripDetails.jsx'
+import { Alerts, Avoid, Departures, RoadList, Timing } from './TripDetails.jsx'
 
 function RiskStrip({ route, onPoint }) {
   const [active, setActive] = useState(0)
@@ -57,6 +57,7 @@ function RouteCard({ route, selected, select, advisory, onPoint, openList, plan,
     {miles.Unknown > 0 && <small>{miles.Unknown} mi with unknown weather</small>}
     {route.is_recommended && <p className="reason"><ShieldCheck size={17} />{advisory}</p>}
     {(route.alerts?.length > 0 || selected) && <Alerts route={route} status={selected ? plan.alerts_status : 'ok'} />}
+    {selected && <Avoid route={route} />}
     {selected && <Timing route={route} model={plan.timing_model} />}
     {selected && <RoadList route={route} onRoad={onRoad} active={road} />}
     {selected && <button className="show-list" onClick={openList}>
