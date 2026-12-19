@@ -453,10 +453,13 @@ Expected:
     without a new request. A new tab still opens on the first screen.
 13. Open **Risk guide** and choose **Run rules check**. Expect "All 35 checks
     pass", with each recommendation criterion deciding its own case.
-14. Choose **Copy link** and open the link in a new tab. The form fills in and
-    plans the trip once. The address then loses the trip parameters, so a
-    refresh restores the trip without planning again. Without a clipboard (plain
-    http), the link appears in a field to copy by hand.
+14. Plan a trip with suggested places and choose **Copy link**. Check that the
+    URL includes both place labels and exact coordinates. Open it in a new tab:
+    the trip should plan once, and the trip parameters should disappear from the
+    address bar. Refresh to confirm the saved trip returns without another plan
+    request. Edit a stop, replan, then refresh and confirm the edited trip stays.
+    If clipboard access is unavailable, **Copy this link** shows the link in a
+    selected, read-only field.
 
 For keyboard navigation, select a route and open its checkpoint list. Each
 entry shows the arrival forecast, condition levels and risk drivers. Use
@@ -735,6 +738,7 @@ deploy, even without a bump.
 
 | Version | Release PR | Highlights |
 |---|---|---|
+| 1.6.1 | #60, #63 | Share-link polish (label length limit, refocused copy field); sample heatmap matches the checkpoint the truck is passing |
 | 1.6.0 | #52, #53, #55, #58, #59 | Rules check proves each brief rule; share-trip links; wider three-route search (15 of 18 test trips) |
 | 1.5.0 | #49, #50, #51 | Require three distinct routes (422 when fewer exist); keep trips after refresh; slower truck playback with speeds up to 8× |
 | 1.4.0 | #44-#47 | Route weather comparison, upcoming hazard alerts while following, and HTTPS app domain |

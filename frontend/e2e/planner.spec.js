@@ -11,13 +11,13 @@ const sample = () => {
   return { ...plan, sample: false }
 }
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ context, page }) => {
   // Avoid external traffic and keep the map deterministic in CI.
-  await page.route('https://tile.openstreetmap.org/**', route => route.fulfill({
+  await context.route('https://tile.openstreetmap.org/**', route => route.fulfill({
     contentType: 'image/svg+xml',
     body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/>',
   }))
-  await page.route('**/api/**', route => route.abort())
+  await context.route('**/api/**', route => route.abort())
   await page.goto('/')
   await page.getByRole('button', { name: 'View sample trip', exact: true }).click()
   await expect(page.locator('.card').getByText('Recommended', { exact: true })).toBeVisible()
@@ -352,7 +352,7 @@ test('rest stops can be turned off for a trip', async ({ page }) => {
   await expect(page.getByText('No rest stops')).toBeVisible()
 })
 
-test('a valid share link fills the trip and plans it once', async ({ page }) => {
+test('a shared trip reload restores the saved plan without replanning', async ({ page }) => {
   const sent = []
   await page.route(planUrl, route => {
     sent.push(route.request().postDataJSON())
@@ -360,11 +360,37 @@ test('a valid share link fills the trip and plans it once', async ({ page }) => 
   })
   const params = new URLSearchParams({ origin: 'New York & Newark', destination: 'Rue de École',
     departure: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(), load: '28000', interval: '50', rest_breaks: 'false' })
-  await page.goto('/?' + params)
+  await page.goto('/?utm_source=browser-check&' + params)
   await expect(page.locator('.card')).toHaveCount(3)
   expect(sent).toHaveLength(1)
   expect(sent[0]).toMatchObject({ origin: 'New York & Newark', destination: 'Rue de École', load_weight_lb: 28000,
     sampling_interval_miles: 50, rest_breaks: false })
+  await expect.poll(() => ['origin', 'origin_label', 'destination', 'destination_label', 'departure', 'load', 'interval', 'rest_breaks']
+    .every(key => !new URL(page.url()).searchParams.has(key))).toBe(true)
+  expect(new URL(page.url()).searchParams.get('utm_source')).toBe('browser-check')
+  await page.reload()
+  await expect(page.locator('.card')).toHaveCount(3)
+  expect(sent).toHaveLength(1)
+})
+
+test('an edited shared trip survives reload without a third plan request', async ({ page }) => {
+  const sent = []
+  await page.route(planUrl, route => {
+    sent.push(route.request().postDataJSON())
+    return route.fulfill({ json: { success: true, data: sample() } })
+  })
+  const params = new URLSearchParams({ origin: 'Denver, CO', destination: 'Kansas City, MO',
+    departure: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(), load: '28000', interval: '50', rest_breaks: 'true' })
+  await page.goto('/?' + params)
+  await expect(page.locator('.card')).toHaveCount(3)
+  await button(page, 'Edit trip').click()
+  await field(page, 'Origin').fill('Reno, NV')
+  await button(page, 'Compare routes').click()
+  await expect(page.locator('.stops')).toContainText('Reno, NV')
+  expect(sent).toHaveLength(2)
+  await page.reload()
+  await expect(page.locator('.stops')).toContainText('Reno, NV')
+  expect(sent).toHaveLength(2)
 })
 
 test('an invalid share link opens the form with field errors and does not plan', async ({ page }) => {
@@ -389,10 +415,32 @@ test('Copy link shares the current trip settings', async ({ page }) => {
   const url = new URL(link)
   expect(url.searchParams.get('origin')).toBe('Denver, CO')
   expect(url.searchParams.get('destination')).toBe('Kansas City, MO')
+  expect(url.searchParams.has('origin_label')).toBe(false)
+  expect(url.searchParams.has('destination_label')).toBe(false)
   expect(url.searchParams.get('load')).toBe('28000')
   expect(url.searchParams.get('interval')).toBe('50')
   expect(url.searchParams.get('rest_breaks')).toBe('true')
   expect(new Date(url.searchParams.get('departure')).toISOString()).toBeTruthy()
+  await expect(button(page, 'Copied')).toBeVisible()
+  await expect(button(page, 'Copy link')).toBeVisible({ timeout: 3000 })
+})
+
+test('Copy link shows a selected read-only fallback without clipboard access', async ({ page }) => {
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }))
+  await button(page, 'Copy link').click()
+  await expect(page.getByText('Copy this link', { exact: true })).toBeVisible()
+  const fallback = page.getByRole('textbox', { name: 'Shareable trip link' })
+  await expect(fallback).toHaveAttribute('readonly', '')
+  await expect(fallback).toBeFocused()
+  expect(await fallback.evaluate(input => input.selectionStart === 0 && input.selectionEnd === input.value.length)).toBe(true)
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+    configurable: true, value: { writeText: () => Promise.reject(new Error('clipboard denied')) },
+  }))
+  await button(page, 'Copy link').click()
+  await expect(fallback).toBeVisible()
+  expect(errors).toEqual([])
 })
 
 test('a refresh after a share link restores the trip without planning again', async ({ page }) => {
@@ -414,7 +462,8 @@ test('Copy link shows the link to copy by hand when the clipboard is unavailable
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
   await page.reload()
   await button(page, 'Copy link').click()
-  const field = page.getByRole('textbox', { name: 'Copy this link' })
+  await expect(page.getByText('Copy this link', { exact: true })).toBeVisible()
+  const field = page.getByRole('textbox', { name: 'Shareable trip link' })
   await expect(field).toHaveValue(/origin=Denver/)
   expect(errors).toEqual([])
 })
@@ -423,4 +472,3 @@ test('the departure picker asks for minutes, not seconds', async ({ page }) => {
   await button(page, 'Edit trip').click()
   await expect(page.locator('input[type=datetime-local]')).not.toHaveAttribute('step', '0.001')
 })
-
