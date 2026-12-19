@@ -1,14 +1,16 @@
 import { placeQuery } from './places.js'
+import { instant, wallTime, zoneFormat } from './timeZone.js'
 
 export const levels = ['Low', 'Moderate', 'High', 'Severe', 'No Travel']
 export const colors = ['#36d6a2', '#f9cb54', '#ff893c', '#ff5364', '#da68ee']
 export const routeColors = ['#389bff', '#af91ff', '#42cddd']
-export const dateTime = new Intl.DateTimeFormat('en-US', {
-  month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
-})
+// Formatters in the chosen US time zone (see timeZone.js), looked up on each call.
+const zoned = options => ({ format: date => zoneFormat(options).format(date) })
+export const dateTime = zoned({ month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
 
+// A datetime-local value for the moment, in the chosen zone.
 export function localTime(date) {
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+  return wallTime(date)
 }
 
 export function duration(seconds) {
@@ -30,15 +32,43 @@ export function forecastTicks(span) {
 export function forecastFrames(routes) {
   // Transpose the API's [point][hour] matrix once per plan.
   const frames = Array.from({ length: forecastSpan(routes) + 1 }, () => [])
-  for (const { heatmap } of routes) {
+  for (const { heatmap, route_id: routeId } of routes) {
     heatmap.points.forEach(({ lat, lon }, point) => {
       heatmap.hour_offsets.forEach((hour, index) => {
         const level = heatmap.risk[point][index]
-        if (colors[level]) frames[hour].push({ lat, lon, level })
+        if (colors[level]) frames[hour].push({ lat, lon, level, routeId, point })
       })
     })
   }
   return frames.map(frame => frame.sort((a, b) => a.level - b.level))
+}
+
+// The drawn glow nearest a clicked pixel, if the click is inside its radius.
+export function glowAt(spots, toPixel, click, radius) {
+  let best = null
+  let bestDistance = radius
+  for (const spot of spots) {
+    const { x, y } = toPixel(spot)
+    const distance = Math.hypot(x - click.x, y - click.y)
+    if (distance <= bestDistance) { best = spot; bestDistance = distance }
+  }
+  return best
+}
+
+// A glow's risk at the chosen hour next to the risk when the truck passes that point.
+export function glowDetails(routes, { routeId, point }, hour) {
+  const route = routes.find(r => r.route_id === routeId)
+  const spot = route?.heatmap?.points?.[point]
+  if (!spot) return null
+  const checkpoint = route.checkpoints.reduce((best, c) =>
+    Math.abs(c.mile - spot.mile) < Math.abs(best.mile - spot.mile) ? c : best, route.checkpoints[0])
+  const index = route.heatmap.hour_offsets.indexOf(hour)
+  return {
+    route, point, mile: spot.mile, lat: spot.lat, lon: spot.lon,
+    level: index < 0 ? null : route.heatmap.risk[point][index],
+    time: route.heatmap.hours[index] ?? null,
+    checkpoint, passLevel: checkpoint?.risk?.overall?.level ?? null,
+  }
 }
 
 const fieldNames = {
@@ -107,7 +137,7 @@ export async function planTrip(input, signal) {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
     body: JSON.stringify({
       origin: placeQuery(input.origin), destination: placeQuery(input.destination),
-      departure_datetime: new Date(input.departure).toISOString(),
+      departure_datetime: instant(input.departure).toISOString(),
       load_weight_lb: Number(input.load), sampling_interval_miles: input.interval,
       rest_breaks: input.restBreaks ?? true,
     }),
@@ -245,7 +275,7 @@ export function majorRoads(roads = []) {
   return roads.filter(road => road.miles >= MAJOR_ROAD_MILES)
 }
 
-export const clock = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' })
+export const clock = zoned({ hour: 'numeric', minute: '2-digit' })
 
 export function hoursLabel(hours) {
   return duration(hours * 3600)

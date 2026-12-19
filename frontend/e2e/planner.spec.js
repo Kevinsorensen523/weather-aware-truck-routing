@@ -98,7 +98,7 @@ test('selected coordinates follow a swap and a typed edit clears them', async ({
   await button(page, 'Edit trip').click()
   const origin = field(page, 'Origin')
   await origin.fill('Chica')
-  await expect(page.getByRole('option')).toHaveCount(1)
+  await expect(page.getByRole('listbox', { name: 'Origin suggestions' }).getByRole('option')).toHaveCount(1)
   await origin.press('ArrowDown')
   await origin.press('Enter')
   await expect(origin).toHaveValue(chicago.label)

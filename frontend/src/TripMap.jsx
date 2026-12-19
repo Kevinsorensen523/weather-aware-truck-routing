@@ -3,9 +3,11 @@ import { createPortal } from 'react-dom'
 import { Focus, Minus, Navigation, Plus, X } from 'lucide-react'
 import L from 'leaflet'
 import { HeatmapLayer } from './HeatmapLayer.js'
-import { colors, levels, positionAlong, roadAt, routeColors, secondsAtHour, sliceAlong, tripKnots, truckAt, unknown } from './planning.js'
+import { colors, dateTime, glowAt, glowDetails, levels, positionAlong, roadAt, routeColors, secondsAtHour, sliceAlong, tripKnots, truckAt, unknown } from './planning.js'
 import { Weather } from './Checkpoints.jsx'
 import Forecast from './Forecast.jsx'
+import { pointWindows } from './avoid.js'
+import { zoneFormat } from './timeZone.js'
 import DriverPanel from './DriverPanel.jsx'
 
 function fit(map, routes) {
@@ -22,7 +24,8 @@ function drawRoute(group, route, select, onPoint, names) {
   const id = route.route_id
   const color = routeColors[id]
   const outline = L.polyline(route.geometry, { color: '#071625', interactive: false }).addTo(group)
-  const path = L.polyline(route.geometry, { color, dashArray: route.is_recommended ? null : '9 7' })
+  // Clicks on routes and dots stay theirs and do not open the heatmap popup underneath.
+  const path = L.polyline(route.geometry, { color, dashArray: route.is_recommended ? null : '9 7', bubblingMouseEvents: false })
     .on('click', () => select(id)).addTo(group)
   if (route.is_recommended && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
     const line = path.getElement()
@@ -33,12 +36,12 @@ function drawRoute(group, route, select, onPoint, names) {
   const markers = route.checkpoints.map((point, i) => {
     const endpoint = i === 0 || i === route.checkpoints.length - 1
     const marker = L.circleMarker([point.lat, point.lon], {
-      pane: 'points', radius: endpoint ? 8 : 5, color: '#071424', weight: 2, fillOpacity: 1,
+      pane: 'points', radius: endpoint ? 8 : 5, color: '#071424', weight: 2, fillOpacity: 1, bubblingMouseEvents: false,
       fillColor: colors[point.risk.overall?.level] ?? unknown,
     }).on('click', () => onPoint(route, point)).addTo(group)
     // A wider transparent hit target makes the small dots usable on touch screens.
     const target = L.circleMarker(marker.getLatLng(), {
-      pane: 'points', radius: L.Browser.touch ? 11 : 7, opacity: 0, fillOpacity: 0,
+      pane: 'points', radius: L.Browser.touch ? 11 : 7, opacity: 0, fillOpacity: 0, bubblingMouseEvents: false,
     }).on('click', () => onPoint(route, point)).addTo(group)
     if (endpoint && names) {
       const label = document.createElement('span')
@@ -80,7 +83,7 @@ function stopMarker(stop) {
   const rest = stop.kind === 'rest'
   const icon = L.divIcon({ className: 'stop-marker' + (rest ? ' rest' : ''),
     html: '<span>' + (rest ? '10h' : '30m') + '</span>', iconSize: [30, 18], iconAnchor: [15, 9] })
-  const when = new Date(stop.starts).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+  const when = zoneFormat({ weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(stop.starts))
   return L.marker([stop.lat, stop.lon], { icon, keyboard: false })
     .bindTooltip((rest ? '10-hour off-duty rest' : '30-minute break') + ' · mile ' + Math.round(stop.mile)
       + (stop.road ? ' on ' + stop.road : '') + ' · from ' + when, { direction: 'top', offset: [0, -8] })
@@ -108,7 +111,38 @@ function MapPopup({ map, focus, close }) {
   </div>, box)
 }
 
-export default function TripMap({ routes, selected, select, names, focus, close, onPoint, planId, highlight }) {
+// Glows only drawn within this share of their radius count as clicked.
+const GLOW_HIT_SHARE = 0.7
+
+function Level({ level }) {
+  if (level == null) return <b className="glow-level"><i style={{ background: unknown }} />Unknown</b>
+  return <b className="glow-level"><i style={{ background: colors[level] }} />{levels[level]}</b>
+}
+
+function GlowPopup({ map, details, hour, close }) {
+  const [box] = useState(() => document.createElement('div'))
+  const { lat, lon } = details
+  useLayoutEffect(() => {
+    const popup = L.popup({ closeButton: false, minWidth: 230, maxWidth: 265, offset: [0, -6],
+      autoPanPaddingTopLeft: [12, 68], autoPanPaddingBottomRight: [12, 160] })
+      .setContent(box).setLatLng([lat, lon]).openOn(map.current)
+    popup.on('remove', close)
+    return () => { popup.off('remove', close); popup.remove() }
+  }, [map, box, lat, lon, close])
+  const { route, mile, level, time, checkpoint, passLevel } = details
+  const risky = pointWindows(route, details.point)
+  return createPortal(<div className="point-popup glow-popup">
+    <button aria-label="Close heatmap point" onClick={close}><X size={16} /></button>
+    <small>{route.label} · mile {Math.round(mile)}</small>
+    <p><span>Glow at +{hour}h{time && <> · {dateTime.format(new Date(time))}</>}</span><Level level={level} /></p>
+    <p><span>When the truck passes · {dateTime.format(new Date(checkpoint.eta))}</span><Level level={passLevel} /></p>
+    {risky.length > 0 && <p><span>High or worse here</span>{risky.map(w => <b key={w.start} className="glow-window">
+      {levels[w.level]} · {dateTime.format(new Date(w.start))} – {dateTime.format(new Date(w.end))}</b>)}</p>}
+    <em>Routes are ranked on the weather when the truck passes.</em>
+  </div>, box)
+}
+
+export default function TripMap({ routes, selected, select, names, focus, close, onPoint, planId, highlight, zone }) {
   const container = useRef(null)
   const map = useRef(null)
   const heatmap = useRef(null)
@@ -116,6 +150,9 @@ export default function TripMap({ routes, selected, select, names, focus, close,
   const [tileError, setTileError] = useState(false)
   const [ready, setReady] = useState(false)
   const [hour, setHour] = useState(0)
+  // The heatmap point last clicked, as { routeId, point }.
+  const [glow, setGlow] = useState(null)
+  const closeGlow = useCallback(() => setGlow(null), [])
   // Playback step length in ms while the forecast plays, else null (a short ease-out glide).
   const glide = useRef(null)
   const onHour = useCallback((next, stepMs) => { glide.current = stepMs; setHour(next) }, [])
@@ -147,6 +184,12 @@ export default function TripMap({ routes, selected, select, names, focus, close,
     // Preserve the driver's current zoom and center across viewport changes.
     // Dragging the map hands control back to the user.
     instance.on('dragstart', () => setFollow(false))
+    instance.on('click', event => {
+      const layer = heatmap.current
+      const spot = glowAt(layer.points, s => instance.latLngToContainerPoint([s.lat, s.lon]),
+        event.containerPoint, layer.radius() * GLOW_HIT_SHARE)
+      setGlow(spot && { routeId: spot.routeId, point: spot.point })
+    })
     const observer = new ResizeObserver(() => instance.invalidateSize({ animate: false }))
     observer.observe(container.current)
     setReady(true)
@@ -158,6 +201,7 @@ export default function TripMap({ routes, selected, select, names, focus, close,
     const layers = L.layerGroup().addTo(instance)
     if (!routes.length) heatmap.current.setPoints([])
     setFollow(false)
+    setGlow(null)
     fit(instance, routes)
     paths.current = routes.map((route, i) => drawRoute(layers, route, select, onPoint, i === 0 ? names : null))
     return () => { layers.remove() }
@@ -182,7 +226,8 @@ export default function TripMap({ routes, selected, select, names, focus, close,
     if (!route?.rest_stops?.length) return
     const group = L.layerGroup(route.rest_stops.map(stopMarker)).addTo(map.current)
     return () => { group.remove() }
-  }, [routes, selected])
+    // zone: the stop tooltips show their times in the chosen time zone.
+  }, [routes, selected, zone])
 
   // A road chosen in the road list is highlighted along the real geometry.
   useEffect(() => {
@@ -250,6 +295,7 @@ export default function TripMap({ routes, selected, select, names, focus, close,
   }, [follow])
 
   const route = routes.find(r => r.route_id === selected) ?? routes[0]
+  const glowInfo = glow && !focus ? glowDetails(routes, glow, hour) : null
 
   return <section className="map-wrap" aria-label="Trip map">
     <div ref={container} className="map" aria-label="Routes and weather checkpoints" />
@@ -275,5 +321,6 @@ export default function TripMap({ routes, selected, select, names, focus, close,
     {ready && routes.length > 0 && <Forecast key={planId} routes={routes} heatmap={heatmap} onHour={onHour} />}
     {follow && route && <DriverPanel route={route} hour={hour} onPoint={onPoint} onClose={() => setFollow(false)} />}
     {focus && <MapPopup map={map} focus={focus} close={close} />}
+    {glowInfo && <GlowPopup map={map} details={glowInfo} hour={hour} close={closeGlow} />}
   </section>
 }

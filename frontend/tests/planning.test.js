@@ -81,9 +81,9 @@ test('the demo can show three routes and all 49 frames without external services
   assert.equal(plan.routes[2].checkpoints[8].risk.overall.label, 'Severe')
 })
 
-test('the Vite client sends local time as UTC and keeps the API ranking', async t => {
+test('the Vite client sends the US-zone departure as UTC and keeps the API ranking', async t => {
   const data = { routes: [{ route_id: 2 }, { route_id: 0 }], recommended_route_id: 2 }
-  const { input } = sampleTrip()
+  const input = { ...sampleTrip().input, departure: '2026-12-19T09:00' }
   const request = t.mock.method(globalThis, 'fetch', async () => Response.json({ success: true, data }))
   assert.deepEqual(await planTrip(input), data)
   const [url, options] = request.mock.calls[0].arguments
@@ -91,7 +91,8 @@ test('the Vite client sends local time as UTC and keeps the API ranking', async 
   assert.equal(options.method, 'POST')
   assert.deepEqual(JSON.parse(options.body), {
     origin: input.origin, destination: input.destination,
-    departure_datetime: new Date(input.departure).toISOString(),
+    // 9:00 AM US Central (the default zone) is 15:00 UTC in December.
+    departure_datetime: '2026-12-19T15:00:00.000Z',
     load_weight_lb: 28000, sampling_interval_miles: 50, rest_breaks: true,
   })
 })

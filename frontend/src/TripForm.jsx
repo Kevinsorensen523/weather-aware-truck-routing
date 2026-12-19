@@ -2,8 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowDownUp, ArrowRight, Weight, X } from 'lucide-react'
 import PlaceField from './PlaceField.jsx'
 import { departureWindow } from './planning.js'
+import { TIME_ZONES, getTimeZone, instant, zoneLabel } from './timeZone.js'
 
-export default function TripForm({ initial, onSubmit, onClose, error }) {
+// The zone and UTC offset the picker works in, at the chosen moment (daylight saving).
+function departureZone(departure) {
+  const moment = instant(departure)
+  return 'US ' + zoneLabel(getTimeZone(), Number.isNaN(moment.getTime()) ? new Date() : moment)
+}
+
+export default function TripForm({ initial, onSubmit, onClose, error, zone, onZone }) {
   const dialog = useRef(null)
   const feedback = useRef(null)
   const [input, setInput] = useState(initial)
@@ -56,7 +63,16 @@ export default function TripForm({ initial, onSubmit, onClose, error }) {
             required onChange={e => update('departure', e.target.value)} />
         </span>
         {message('departure')}
-        <small>Local time · Now through the next 7 days</small>
+        <small>{departureZone(input.departure)} · Now through the next 7 days</small>
+      </label>
+      {/* The typed departure keeps its clock time and is read in the newly chosen zone. */}
+      <label>Time zone
+        <span className="field">
+          <select value={zone} onChange={event => { onZone(event.target.value); setBounds(departureWindow(new Date())) }}>
+            {TIME_ZONES.map(({ id, name }) => <option key={id} value={id}>US {name}</option>)}
+          </select>
+        </span>
+        <small>Every time in the plan is shown in this zone</small>
       </label>
       <label>Load weight
         <span className="field"><Weight />
