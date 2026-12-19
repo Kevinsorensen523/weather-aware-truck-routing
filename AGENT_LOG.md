@@ -47,6 +47,15 @@
 - Frontend (React/Vite/Leaflet) consuming `POST /api/routes/plan/`.
 - Confirm the full segment-mile and ranking rules against the original spec.
 
+### 2026-12-19 — Test deployment and CI/CD (branch `ci/github-actions-deploy`)
+- Deployed `development` (f24ea62) to the test server at http://43.153.70.242:8000. Caddy serves the UI on :8000 and proxies `/api/` to gunicorn on 127.0.0.1:8100 (systemd `weather-routing`, `DJANGO_DEBUG=false`, secret key generated on the server, `NUM_PROXIES=1`).
+- Removed Kevin's earlier placeholder at Kevin's request (`python3 -m http.server 8000` and `~/test-app`). The existing Caddy `:80` site was left untouched; a backup is at `/etc/caddy/Caddyfile.bak`.
+- On the server: backend tests 185 passed, frontend build OK. Live smoke test: health 200, UI 200, Chicago → Denver plan in about 4.5 s.
+- Added `.github/workflows/ci.yml` (backend pytest with coverage ≥ 80 %; frontend `npm ci`, `npm test`, `npm run build`) and `.github/workflows/deploy.yml` (on push to `production`: CI, SSH deploy, smoke test).
+- Added `deploy/` (systemd unit, Caddy block, env template, build script, and a restricted deploy command with rollback). Added `gunicorn` to `backend/requirements.txt`.
+- The deploy key is dedicated to CI and limited by `authorized_keys` to `deploy <sha>` for commits on `origin/production`.
+- Frontend files were not changed. The official frontend Dockerfile and Nginx config are still Codex's (A6). The CI frontend job only runs the existing npm scripts.
+
 ## Codex (GPT-6.3 Astra) Log
 
 ### 2026-12-19 — `feat/astra-ui-tests`
