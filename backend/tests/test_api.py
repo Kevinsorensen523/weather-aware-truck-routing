@@ -55,6 +55,12 @@ class TestErrorEnvelope:
         assert res.json() == {"success": False, "data": None,
                               "error": {"code": "not_found", "message": "Not found.", "details": {}}}
 
+    def test_unknown_url_uses_envelope_in_debug(self, client, settings):
+        settings.DEBUG = True
+        res = client.get("/api/nope/")
+        assert res.status_code == 404
+        assert res["Content-Type"] == "application/json"
+
     def test_spoofed_forwarded_for_does_not_reset_throttle(self, client, settings):
         from rest_framework.throttling import AnonRateThrottle
         throttle = AnonRateThrottle()

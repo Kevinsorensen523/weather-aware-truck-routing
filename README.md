@@ -1,0 +1,369 @@
+# Weather-Aware Truck Routing
+
+This is a full-stack assessment. A Django REST Framework backend returns up to
+three route options between two locations and scores each one for weather risk
+at the time the truck reaches each point. It then ranks the options
+safest-first. A React, Vite and Leaflet frontend will consume it.
+
+This phase delivers the **backend** (`backend/`) and its **pytest** suite.
+This README holds all of the project's documentation. [AGENT_LOG.md](AGENT_LOG.md)
+holds the work log.
+
+---
+
+## 1. How it works
+
+```
+POST /api/routes/plan/
+  │
+  ├─ geocoding.py  "Chicago, IL" ──► lat/lon        (Nominatim; "lat,lon" input skips it)
+  ├─ osrm.py       origin→destination ──► ≤3 routes (geometry, distance, duration)
+  ├─ geo_utils.py  checkpoint every 10/25/50 mi + ETA at each checkpoint
+  ├─ weather.py    Open-Meteo hourly forecast at each checkpoint's ETA
+  │                + a 0–48 h corridor forecast for the heatmap
+  ├─ risk_engine.py  wind/rain/snow → risk level, load override,
+  │                  miles per risk level, route ranking
+  └─ planner.py    assembles the JSON response (views.py only validates and delegates)
+```
+
+| Path | Purpose |
+|---|---|
+| `backend/config/` | `settings.py` (configured through environment variables), `urls.py`, `wsgi.py` |
+| `backend/routing/serializers.py` | Request validation |
+| `backend/routing/views.py` | Thin controllers |
+| `backend/routing/exceptions.py` | Domain errors and the API-wide error envelope |
+| `backend/routing/services/geocoding.py` | Nominatim lookup, 24 h cache (failed lookups are not cached) |
+| `backend/routing/services/osrm.py` | Up to 3 route alternatives, 15 min cache |
+| `backend/routing/services/weather.py` | Open-Meteo, batches of 50 points per request, 30 min cache |
+| `backend/routing/services/geo_utils.py` | Haversine distance, checkpoint sampling, ETA |
+| `backend/routing/services/risk_engine.py` | Pure risk rules, segment-mile aggregation, ranking |
+| `backend/routing/services/planner.py` | Orchestration |
+| `backend/routing/services/http.py` | Shared GET helper: timeout, User-Agent, error mapping, cache |
+| `backend/tests/` | `test_risk_engine.py`, `test_geo_utils.py`, `test_api.py`, `test_services.py` |
+
+---
+
+## 2. Setup
+
+Requirements: Python 3.11 or later, and internet access for the live API (the tests need none).
+
+```bash
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python manage.py runserver 8000
+```
+
+Configuration comes from environment variables. All are optional in development
+(see `backend/.env.example`).
+
+| Variable | Default | Notes |
+|---|---|---|
+| `DJANGO_DEBUG` | `true` | Set to `false` in production |
+| `DJANGO_SECRET_KEY` | random per process | **Required** when `DJANGO_DEBUG=false` |
+| `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1,testserver` | |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Vite dev server |
+| `API_THROTTLE_RATE` | `30/min` | Per client IP |
+| `NUM_PROXIES` | `0` | Number of trusted reverse proxies; `0` ignores `X-Forwarded-For` |
+| `HTTP_TIMEOUT_SECONDS` | `10` | Timeout for each upstream call |
+| `GEOCODING_COUNTRY_CODES` | `us` | Empty means worldwide |
+| `GEOCODING_BASE_URL`, `OSRM_BASE_URL`, `OPEN_METEO_BASE_URL` | public servers | |
+
+---
+
+## 3. Testing guide
+
+Work through these steps in order. Each step shows what to run and the output
+to expect.
+
+### Step 1: Automated test suite (offline)
+
+```bash
+cd backend && source .venv/bin/activate
+pytest
+```
+
+Expected:
+
+```
+tests/test_api.py ...............................                        [ 20%]
+tests/test_geo_utils.py ...................                              [ 32%]
+tests/test_risk_engine.py .............................................. [ 62%]
+................................                                         [ 83%]
+tests/test_services.py ............................                      [100%]
+
+============================= 154 passed in 0.3s ===============================
+```
+
+Coverage:
+
+```bash
+pytest --cov=routing --cov-report=term-missing
+```
+
+Expected: `TOTAL ... 98%`.
+
+The suite covers:
+
+| File | Proves |
+|---|---|
+| `test_risk_engine.py` | Every threshold and boundary for wind, rain and snow. The load override (including exactly 30,000 and 40,000 lb). Overall risk is the highest condition. Segment-mile aggregation. Ranking order. |
+| `test_geo_utils.py` | Haversine distance (NYC→LA ≈ 2,445 mi). Checkpoints at 10, 25 and 50 mi, including origin and destination. Interpolation. ETA. |
+| `test_api.py` | Envelope and response shape. A heavy load in high wind gives No Travel and the other route is recommended. A light load in the same wind gives Severe. All routes blocked gives no recommendation. Heatmap covers 0–48 h. Validation errors. 404, 422, 502 and 504 mapping. Caching. Throttle key cannot be spoofed. |
+| `test_services.py` | Parsing for Nominatim, OSRM and Open-Meteo. Batching. Null handling. Timeout and connection errors. |
+
+To run one group, for example: `pytest tests/test_risk_engine.py -k LoadOverride -v`.
+
+### Step 2: Start the server
+
+```bash
+python manage.py runserver 8000
+```
+
+Expected: `Starting development server at http://127.0.0.1:8000/`
+
+### Step 3: Health check
+
+```bash
+curl -s localhost:8000/api/health/
+```
+
+Expected:
+
+```json
+{"success":true,"data":{"status":"ok"},"error":null}
+```
+
+### Step 4: Plan a route (live, real weather)
+
+```bash
+DEP=$(date -u -v+2H +%Y-%m-%dT%H:00:00Z)          # Linux: date -u -d '+2 hour' +%Y-%m-%dT%H:00:00Z
+curl -s -X POST localhost:8000/api/routes/plan/ \
+  -H 'Content-Type: application/json' \
+  -d "{\"origin\":\"Chicago, IL\",\"destination\":\"Denver, CO\",
+       \"departure_datetime\":\"$DEP\",\"load_weight_lb\":42000,
+       \"sampling_interval_miles\":25}" | python3 -m json.tool
+```
+
+The call takes about 2–10 s. A repeat of the same call within 15 minutes is
+answered from cache almost instantly. Values depend on the live forecast. This
+is the output from a real run on 2026-12-19:
+
+```text
+advisory: "Route A is recommended: highest risk Low, 0.0 mi at High risk or above."
+Route A  rank 1  recommended  1004.35 mi  17.77 h  max Low   42 checkpoints
+Route B  rank 2               1113.34 mi  19.90 h  max Low   46 checkpoints
+```
+
+Abridged shape of the response:
+
+```json
+{
+  "success": true,
+  "error": null,
+  "data": {
+    "request": {
+      "origin": {"query": "Chicago, IL", "name": "Chicago, Cook County, Illinois, United States",
+                 "lat": 41.8755616, "lon": -87.6244212},
+      "destination": {"...": "..."},
+      "departure_datetime": "2026-12-19T06:00:00Z",
+      "load_weight_lb": 42000.0,
+      "sampling_interval_miles": 25
+    },
+    "recommended_route_id": 0,
+    "advisory": "Route A is recommended: highest risk Low, 0.0 mi at High risk or above.",
+    "risk_levels": [{"level": 0, "label": "Low"}, "...", {"level": 4, "label": "No Travel"}],
+    "routes": [{
+      "route_id": 0, "label": "Route A", "rank": 1,
+      "is_recommended": true, "is_travelable": true,
+      "summary": "", "distance_miles": 1004.35,
+      "duration_seconds": 63968.4, "duration_hours": 17.77,
+      "arrival_eta": "2026-12-19T22:46:28Z",
+      "max_risk_level": {"level": 0, "label": "Low"},
+      "segment_miles": {"Low": 1002.33, "Moderate": 0.0, "High": 0.0,
+                        "Severe": 0.0, "No Travel": 0.0, "Unknown": 0.0},
+      "geometry": [[41.87556, -87.62442], "..."],
+      "checkpoints": [{
+        "index": 3, "lat": 41.90554, "lon": -88.98648, "mile": 75.0,
+        "eta": "2026-12-19T06:19:47Z",
+        "weather": {"wind_mph": 0.9, "rain_in_hr": 0.0, "snow_in_hr": 0.0,
+                    "forecast_time": "2026-12-19T06:00:00Z"},
+        "risk": {"overall": {"level": 0, "label": "Low"},
+                 "wind": {"level": 0, "label": "Low"},
+                 "rain": {"level": 0, "label": "Low"},
+                 "snow": {"level": 0, "label": "Low"},
+                 "drivers": []}
+      }],
+      "heatmap": {
+        "hour_offsets": [0, 1, "...", 48],
+        "hours": ["2026-12-19T06:00:00Z", "..."],
+        "points": [{"lat": 41.87556, "lon": -87.62442, "mile": 0.0}, "... up to 30"],
+        "risk": [[0, 0, 1, "... 49 values"], "... one row per point"]
+      }
+    }]
+  }
+}
+```
+
+Checklist for the response:
+
+- [ ] `routes` has 1–3 items, sorted by `rank` (1 = safest).
+- [ ] Checkpoint `mile` values step by the chosen interval (0, 25, 50, …), and the last one is the destination.
+- [ ] Each checkpoint's `eta` increases along the route, and `forecast_time` is the hour nearest to that `eta`.
+- [ ] `segment_miles` adds up to roughly the route length.
+- [ ] `heatmap.risk` has one row per point and 49 columns (hours 0–48).
+
+### Step 5: Check the load-weight override
+
+Repeat Step 4 on a windy day (or with a place currently forecast at 45–54 mph
+wind), first with `load_weight_lb: 30000` and then with `30001`.
+
+Expected: the windy checkpoints change from **Severe** to **No Travel**. If
+every route is affected, `recommended_route_id` becomes `null`. The mocked test
+`test_heavy_load_in_high_wind_avoids_windy_route` checks this case without
+depending on the real weather.
+
+### Step 6: Validation errors (HTTP 400)
+
+```bash
+curl -s -X POST localhost:8000/api/routes/plan/ -H 'Content-Type: application/json' \
+  -d '{"origin":"Chicago, IL","destination":"St. Louis, MO",
+       "departure_datetime":"2020-01-01T08:00:00Z","load_weight_lb":95000,
+       "sampling_interval_miles":15}'
+```
+
+Expected:
+
+```json
+{"success":false,"data":null,"error":{"code":"validation_error","message":"Invalid request.",
+ "details":{"departure_datetime":["Departure time cannot be in the past."],
+            "load_weight_lb":["Ensure this value is less than or equal to 80000."],
+            "sampling_interval_miles":["\"15\" is not a valid choice."]}}}
+```
+
+### Step 7: Other errors
+
+| Try | Expected HTTP | `error.code` |
+|---|---|---|
+| `"origin":"Qwxzzy Nowhereville"` | 422 | `location_not_found` |
+| Origin same as destination | 400 | `validation_error` (`non_field_errors`) |
+| `GET /api/routes/plan/` | 405 | `method_not_allowed` |
+| `GET /api/nope/` | 404 | `not_found` |
+| More than 30 requests/min | 429 | `throttled` |
+| Upstream down or timing out | 502 / 504 | `upstream_unavailable` / `upstream_timeout` |
+
+### Step 8: How the results should appear to the driver (frontend UX)
+
+The backend returns everything the React and Leaflet UI needs to draw these
+views:
+
+| UI element | Source field | Expected behaviour |
+|---|---|---|
+| Trip form | request body | Origin, destination, departure date and time, load (lb), and a 10/25/50 mi selector. Field errors come from `error.details[field]`. |
+| Advisory banner | `advisory`, `recommended_route_id` | Green when a route is recommended. Red "No Travel, delay departure" when it is `null`. |
+| Route cards (ranked) | `routes[]` | `label`, ★ when `is_recommended`, distance, `duration_hours`, `arrival_eta`, a `max_risk_level` badge, and a bar of `segment_miles` per level. Mark a card "Not travelable" when `is_travelable` is false. |
+| Map polylines | `geometry` | The recommended route bold and the others faded. Selecting a card highlights its route. |
+| Checkpoint markers | `checkpoints[]` | A dot colored by `risk.overall`. The popup shows mile, ETA, wind/rain/snow, and `drivers` (e.g. "wind"). |
+| Corridor heatmap | `heatmap` | A grid with points (mile) on the Y axis and hour offset 0–48 on the X axis, each cell colored by level. Shows when conditions along the corridor get worse or better. |
+
+Risk colors: Low = green `#2E7D32` · Moderate = yellow `#F9A825` · High = orange
+`#EF6C00` · Severe = red `#C62828` · No Travel = purple/black `#4A148C` ·
+Unknown = gray `#9E9E9E`.
+
+---
+
+## 4. API reference
+
+All responses use one envelope: `{"success": bool, "data": object|null, "error": {"code","message","details"}|null}`.
+
+### `GET /api/health/`
+
+Returns `{"success": true, "data": {"status": "ok"}, "error": null}`.
+
+### `POST /api/routes/plan/`
+
+| Field | Type | Rules |
+|---|---|---|
+| `origin` | string | Required, 1–200 chars; a place name or `"lat,lon"` |
+| `destination` | string | Required, must differ from the origin |
+| `departure_datetime` | ISO-8601 | From 1 h ago up to 7 days ahead; a value without a timezone is read as UTC |
+| `load_weight_lb` | number | 0 – 80,000 |
+| `sampling_interval_miles` | int | `10`, `25` or `50` (default `25`) |
+
+Errors: 400 `validation_error` · 404 `not_found` · 405 `method_not_allowed` ·
+422 `location_not_found` / `no_route_found` · 429 `throttled` ·
+502 `upstream_unavailable` · 504 `upstream_timeout`.
+
+---
+
+## 5. Risk rules
+
+Levels from lowest to highest: **Low (0), Moderate (1), High (2), Severe (3), No Travel (4)**.
+
+| Condition | Low | Moderate | High | Severe | No Travel |
+|---|---|---|---|---|---|
+| Wind (mph) | < 25 | 25–34 | 35–44 | 45–54 | ≥ 55 |
+| Rain (in/hr) | < 0.10 | 0.10–0.25 | 0.25–0.50 | 0.50–1.00 | > 1.00 |
+| Snow (in/hr) | < 0.5 | 0.5–1.0 | 1.0–2.0 | 2.0–3.0 | > 3.0 |
+
+Boundaries: each band includes its lower bound. A value on a shared edge goes
+to the higher band (rain 0.25 is High). The exceptions are the top edges
+written as `> x`: rain 1.00 and snow 3.0 are still Severe.
+
+**Load-weight override.** It applies to wind only and only ever raises the level:
+
+- Wind ≥ 55 mph → No Travel, whatever the load.
+- Wind 45–54 mph and load > 30,000 lb → No Travel.
+- Wind 35–44 mph and load > 40,000 lb → Severe.
+
+**Checkpoint overall risk** is the highest of wind (with the load rule
+applied), rain and snow. A missing measurement is skipped. If all three are
+missing, the risk is Unknown.
+
+**Segment miles.** Each stretch between two consecutive checkpoints gets the
+worse of its two endpoint levels, a deliberately conservative choice. If both
+endpoints are unknown, the stretch counts as `Unknown`.
+
+**Route ranking** sorts routes in this order, comparing each key only when the
+earlier ones tie:
+
+1. Routes with any No Travel miles always rank last.
+2. Fewer No Travel miles.
+3. Fewer Severe miles.
+4. Fewer Unknown miles (missing weather could hide danger, so it ranks above High).
+5. Fewer High miles.
+6. Fewer Moderate miles.
+7. Shorter duration.
+
+Rank 1 is recommended only if it has zero No Travel miles.
+
+---
+
+## 6. Assumptions and limitations
+
+- **ETA:** each route's speed is treated as constant, so the ETA at a
+  checkpoint is departure + duration × (mile ÷ route miles). Weather uses the
+  forecast hour nearest that ETA.
+- **Weather fields:** wind is the 10 m sustained `wind_speed_10m`, not gusts.
+  Rain is `rain` + `showers`. Snow is `snowfall`. Open-Meteo reports each as a
+  total for the preceding hour, which is already a per-hour rate.
+- **Truck restrictions:** the public OSRM server uses a car profile, so truck
+  limits (height, weight, hazmat) are not modeled. OSRM's `summary` (road
+  names) is often empty when steps are disabled, so the UI should fall back
+  to `label`.
+- **Usage limits:** Nominatim's usage policy allows 1 request per second, and
+  the public OSRM and Open-Meteo servers are rate-limited. Responses are cached
+  in process memory (LocMemCache).
+- **Throttling:** the limit applies per process. With several workers, use a
+  shared cache such as Redis.
+- **Request time:** weather batches run one after another. A cross-country
+  route at a 10-mile interval can take several seconds.
+
+---
+
+## 7. Git workflow
+
+- Branch from the latest `development`: `git checkout development && git pull origin development && git checkout -b feat/<name>`.
+- Never commit or push directly to `development` or `production`. Open a PR into `development`.
+- Use Conventional Commits (`feat:`, `fix:`, `test:`, `docs:` …).

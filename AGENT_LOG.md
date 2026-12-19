@@ -31,5 +31,7 @@
 - Validation limits: load 0–80,000 lb; departure from now−1 h to now+7 d; interval default 25.
 
 ### Next
+- All documentation lives in the root `README.md` (per request); `backend/README.md` was merged into it.
+- Fixed: unknown URLs now return the JSON 404 envelope even with DEBUG on (catch-all route). Tests: 154.
 - Frontend (React/Vite/Leaflet) consuming `POST /api/routes/plan/`.
 - Confirm the full segment-mile and ranking rules against the original spec.

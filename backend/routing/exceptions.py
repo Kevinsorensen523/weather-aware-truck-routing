@@ -84,7 +84,7 @@ def api_exception_handler(exc: Exception, context: dict[str, Any]) -> Optional[R
     return response
 
 
-def not_found_view(request: HttpRequest, exception: Exception) -> JsonResponse:
+def not_found_view(request: HttpRequest, exception: Exception | None = None) -> JsonResponse:
     """Django-level 404 (unknown URL) rendered with the API envelope."""
     return JsonResponse(error_body("not_found", "Not found."), status=status.HTTP_404_NOT_FOUND)
 
