@@ -12,6 +12,7 @@ import { parseTripLink } from './tripLink.js'
 import { stopName } from './places.js'
 import { sampleTrip } from './sample.js'
 import { loadTrip, saveTrip } from './session.js'
+import RulesCheck from './RulesCheck.jsx'
 import logo from '../truck.svg'
 
 function RiskGuide() {
@@ -38,6 +39,7 @@ function RiskGuide() {
       <p>Average risk uses a 0–4 scale weighted by miles with known weather. Route ranking compares Severe miles, High miles, average risk, then travel time.</p>
       <p>The heatmap starts at the departure hour. Scrubbing changes the overlay only. Checkpoints and rankings stay tied to the original trip.</p>
       <p>Routes use a driving profile and do not account for truck restrictions.</p>
+      <RulesCheck />
     </dialog>
   </>
 }
