@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Focus, Minus, Navigation, Plus, X } from 'lucide-react'
 import L from 'leaflet'
@@ -116,6 +116,9 @@ export default function TripMap({ routes, selected, select, names, focus, close,
   const [tileError, setTileError] = useState(false)
   const [ready, setReady] = useState(false)
   const [hour, setHour] = useState(0)
+  // Playback step length in ms while the forecast plays, else null (a short ease-out glide).
+  const glide = useRef(null)
+  const onHour = useCallback((next, stepMs) => { glide.current = stepMs; setHour(next) }, [])
   const truck = useRef(null)
   const shown = useRef({ routeId: null, seconds: 0 })
   const passed = useRef(null)
@@ -226,11 +229,12 @@ export default function TripMap({ routes, selected, select, names, focus, close,
     if (still || from === target) { finish(); return }
     let frame
     const began = performance.now()
+    const length = glide.current ?? TWEEN_MS
     const step = now => {
-      const t = Math.min((now - began) / TWEEN_MS, 1)
+      const t = Math.min((now - began) / length, 1)
       if (t >= 1) { finish(); return }
-      // Ease-out only, so a tween interrupted by the next hour (during playback) never stalls.
-      const eased = 1 - (1 - t) ** 3
+      // Playback moves at a steady pace across the whole step; a manual change eases out.
+      const eased = glide.current ? t : 1 - (1 - t) ** 3
       place(from + (target - from) * eased)
       frame = requestAnimationFrame(step)
     }
@@ -268,7 +272,7 @@ export default function TripMap({ routes, selected, select, names, focus, close,
         onClick={() => { close(); setFollow(!follow) }}><Navigation /></button>}
     </div>
     {tileError && <small className="tile-error">Some map tiles are unavailable</small>}
-    {ready && routes.length > 0 && <Forecast key={planId} routes={routes} heatmap={heatmap} onHour={setHour} />}
+    {ready && routes.length > 0 && <Forecast key={planId} routes={routes} heatmap={heatmap} onHour={onHour} />}
     {follow && route && <DriverPanel route={route} hour={hour} onPoint={onPoint} onClose={() => setFollow(false)} />}
     {focus && <MapPopup map={map} focus={focus} close={close} />}
   </section>

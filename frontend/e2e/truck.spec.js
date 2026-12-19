@@ -137,3 +137,12 @@ test('follow mode shows the next hazardous checkpoint and opens its forecast', a
   await page.getByRole('slider', { name: 'Forecast hour' }).fill('14')
   await expect(hazard).toHaveCount(0)
 })
+
+test('playback is slow by default and the speed button speeds it up', async ({ page }) => {
+  const speed = page.getByRole('button', { name: /Playback speed/ })
+  await expect(speed).toHaveText('1×')
+  for (const label of ['2×', '4×', '8×', '1×']) {
+    await speed.click()
+    await expect(speed).toHaveText(label)
+  }
+})
