@@ -184,6 +184,10 @@
 - Kevin also asked why some trips show one or two routes when "always 3" was expected. The brief says "up to 3 alternative route options". OSRM returns only the reasonable alternatives (Cheyenne → Rock Springs has only I-80). Under the cards, the panel now says that only one or two reasonable routes exist, rather than inventing detours.
 - Version 1.3.1. Tests: frontend 30 unit and 23 E2E tests passed; build OK.
 
+### 2026-12-19 — Cache headers so releases show without a hard refresh (branch `fix/cache-headers`)
+- Kevin saw no change after v1.3.1 went live. The server was serving the new bundle, but Caddy sent `index.html` without `Cache-Control`, so the browser kept the old page and its old script. The `:8000` site now sends `no-cache` for pages and `max-age=31536000, immutable` for the hashed `/assets/*`.
+- Applied on the server too, because deploys do not touch `/etc/caddy/Caddyfile`. Steps: backup `Caddyfile.bak-20261219-cache`, replace only the `:8000` block, `caddy validate`, reload. The `:80` site is unchanged and still answers locally. Checked with `curl -I`: `/` → `no-cache`, `/assets/index-*.js` → `immutable`.
+
 ## Codex (GPT-6.3 Astra) Log
 
 ### 2026-12-19 — A1 browser guide cleanup
