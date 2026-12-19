@@ -277,3 +277,11 @@ form .primary { height: 45px }
   .reason { margin-top: 9px; padding-top: 9px }
   .show-list { margin-top: 7px }
 }
+
+/* Truck marker at the forecast hour */
+.truck-marker { background: none; border: 0 }
+.truck-marker span { display: block; filter: drop-shadow(0 2px 4px rgb(0 0 0 / .55)) }
+.truck-marker.westbound span { transform: scaleX(-1) }
+.leaflet-tooltip.truck-label { background: var(--card); color: var(--text); border: 1px solid var(--border);
+  font-weight: 600; font-size: 12px; padding: 3px 7px; box-shadow: none }
+.leaflet-tooltip.truck-label::before { display: none }
