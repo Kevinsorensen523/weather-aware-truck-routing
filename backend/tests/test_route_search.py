@@ -93,9 +93,14 @@ class TestDistinctFraction:
         assert route_search.distinct_fraction(option(NORTH), option(SOUTH)) > 0.9
         assert route_search.are_distinct(option(NORTH), option(SOUTH))
 
-    def test_small_bump_is_below_the_25_percent_threshold(self):
+    def test_small_bump_is_below_the_20_percent_threshold(self):
         # About 18% of the bumped route and 13% of the straight one differ.
+        assert route_search.MIN_DISTINCT_FRACTION == 0.20
         assert not route_search.are_distinct(option(STRAIGHT), option(bump(0.5)))
+
+    def test_a_22_percent_detour_now_counts_as_distinct(self):
+        # About 27% of the bumped route and 22% of the straight one differ.
+        assert route_search.are_distinct(option(STRAIGHT), option(bump(0.9)))
 
     def test_wider_bump_is_above_the_threshold_for_both_routes(self):
         # About 34% of the bumped route and 30% of the straight one differ.
@@ -110,10 +115,10 @@ class TestDistinctFraction:
 
 
 class TestCandidateChecks:
-    def test_duration_cap_is_inclusive_at_140_percent(self):
+    def test_duration_cap_is_inclusive_at_160_percent(self):
         fastest = option(STRAIGHT, duration=10_000)
-        assert route_search.is_acceptable(option(NORTH, duration=14_000), fastest)
-        assert not route_search.is_acceptable(option(NORTH, duration=14_100), fastest)
+        assert route_search.is_acceptable(option(NORTH, duration=16_000), fastest)
+        assert not route_search.is_acceptable(option(NORTH, duration=16_100), fastest)
 
     def test_out_and_back_loop_is_rejected(self):
         spur = [[-100.0, 39.0], [-98.0, 39.6], [-98.0, 39.9], [-98.0, 39.6], [-96.0, 39.0]]
@@ -168,7 +173,7 @@ class TestFindThreeRoutes:
         FakeOsrm(
             mocked,
             osrm_body(osrm_route(STRAIGHT), osrm_route(NORTH, 12_000)),
-            vias=[osrm_body(osrm_route(SOUTH, 14_100))] + [osrm_body(osrm_route(STRAIGHT))] * 10,
+            vias=[osrm_body(osrm_route(SOUTH, 16_100))] + [osrm_body(osrm_route(STRAIGHT))] * 20,
         )
         with pytest.raises(InsufficientDistinctRoutes) as caught:
             route_search.find_three_routes(ORIGIN, DESTINATION)
@@ -227,3 +232,18 @@ class TestFindThreeRoutes:
         calls = len(mocked.calls)
         assert route_search.find_three_routes(ORIGIN, DESTINATION) == first
         assert len(mocked.calls) == calls and fake.alternative_calls == 1
+
+
+class TestViaPoints:
+    def test_via_points_also_sit_at_one_third_and_two_thirds_of_the_trip(self):
+        positions = {position for position, _ in route_search.VIA_POINTS}
+        assert positions == {1 / 3, 0.5, 2 / 3}
+        assert route_search.MAX_VIA_REQUESTS == len(route_search.VIA_POINTS) <= 12
+
+    def test_nearest_detours_at_the_midpoint_are_tried_first(self):
+        assert route_search.VIA_POINTS[:2] == ((0.5, 0.12), (0.5, -0.12))
+
+    def test_a_via_point_at_one_third_is_offset_sideways_from_that_point(self):
+        lat, lon = route_search.via_point(ORIGIN, DESTINATION, 0.25, position=1 / 3)
+        assert lon == pytest.approx(-100.0 + 4.0 / 3)
+        assert lat > 39.0
