@@ -1,6 +1,9 @@
 import { localTime } from './planning.js'
 
 const tripLinkKeys = ['origin', 'destination', 'departure', 'load', 'interval', 'rest_breaks']
+// Optional names of picked places, so a shared trip shows them instead of coordinates.
+const labelKeys = ['origin_label', 'destination_label']
+const MINUTE_MS = 60000
 
 function linkPlaceValue(place) {
   if (typeof place === 'string') return place
@@ -20,6 +23,10 @@ export function buildTripLink(input, baseUrl) {
     rest_breaks: String(input.restBreaks ?? true),
   }
   for (const key of tripLinkKeys) url.searchParams.set(key, values[key])
+  for (const key of ['origin', 'destination']) {
+    const place = input[key]
+    if (typeof place !== 'string' && place?.label) url.searchParams.set(key + '_label', place.label)
+  }
   return url.toString()
 }
 
@@ -28,12 +35,12 @@ function readTripLinkParams(source) {
   return new URL(source, 'https://skyhaul.invalid').searchParams
 }
 
-function sharedPlace(value) {
+function sharedPlace(value, label) {
   const pair = /^\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*,\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*$/.exec(value)
   if (!pair) return value
   const lat = Number(pair[1])
   const lon = Number(pair[2])
-  return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { label: `${lat},${lon}`, lat, lon } : value
+  return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { label: label?.trim() || `${lat},${lon}`, lat, lon } : value
 }
 
 function validUtcIso(value) {
@@ -46,9 +53,17 @@ function validUtcIso(value) {
   return date
 }
 
+// The form's time picker works in whole minutes, so a shared time drops its seconds.
 function localDateTime(date) {
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString()
-  return date.getUTCMilliseconds() ? local.slice(0, 23) : local.slice(0, 19)
+  const minute = Math.floor(date.getTime() / MINUTE_MS) * MINUTE_MS
+  return new Date(minute - date.getTimezoneOffset() * MINUTE_MS).toISOString().slice(0, 16)
+}
+
+// The address without the trip parameters, so a refresh does not plan the link's trip again.
+export function withoutTripLink(href) {
+  const url = new URL(href)
+  for (const key of [...tripLinkKeys, ...labelKeys]) url.searchParams.delete(key)
+  return url.pathname + (url.search || '') + url.hash
 }
 
 export function parseTripLink(source, now = new Date()) {
@@ -62,7 +77,7 @@ export function parseTripLink(source, now = new Date()) {
     const label = key === 'origin' ? 'Origin' : 'Destination'
     if (!value.trim()) errors[key] = `${label}: Enter ${key === 'origin' ? 'an origin' : 'a destination'}.`
     else if (value.length > 200) errors[key] = `${label}: Use 200 characters or fewer.`
-    else input[key] = sharedPlace(value)
+    else input[key] = sharedPlace(value, params.get(key + '_label'))
   }
 
   const departure = validUtcIso(params.get('departure') ?? '')

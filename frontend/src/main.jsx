@@ -8,7 +8,7 @@ import TripForm from './TripForm.jsx'
 import Routes from './Routes.jsx'
 import AppVersion from './AppVersion.jsx'
 import { colors, levels, planTrip, PlanServiceError, PlanValidationError } from './planning.js'
-import { parseTripLink } from './tripLink.js'
+import { parseTripLink, withoutTripLink } from './tripLink.js'
 import { stopName } from './places.js'
 import { sampleTrip } from './sample.js'
 import { loadTrip, saveTrip } from './session.js'
@@ -173,6 +173,7 @@ function App() {
   useEffect(() => {
     const shared = parseTripLink(window.location.href)
     if (!shared.hasTripLink) return
+    window.history.replaceState(null, '', withoutTripLink(window.location.href))
     if (Object.keys(shared.errors).length) {
       setDraft(shared.input)
       setError({ fields: shared.errors, general: '' })

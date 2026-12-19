@@ -68,9 +68,13 @@ function stopLabel(place) {
   return placeLabel(place).replace(/, United States$/, '')
 }
 
+const COPIED_MS = 2000
+
 export default function Routes({ plan, input, selected, select, onPoint, edit, replan, onRoad, road }) {
   const [listing, setListing] = useState(false)
   const [copied, setCopied] = useState(false)
+  // Shown when the browser gives no clipboard (for example on plain http), to copy by hand.
+  const [manualLink, setManualLink] = useState('')
   const { routes } = plan
   const chosen = routes.find(route => route.route_id === selected)
   const best = routes.find(route => route.is_recommended)
@@ -78,11 +82,20 @@ export default function Routes({ plan, input, selected, select, onPoint, edit, r
     <section className="trip">
       <div className="trip-actions">
         <button className="edit" onClick={async () => {
-          await navigator.clipboard.writeText(buildTripLink(input, window.location.href))
-          setCopied(true)
+          const link = buildTripLink(input, window.location.href)
+          try {
+            await navigator.clipboard.writeText(link)
+            setManualLink('')
+            setCopied(true)
+            setTimeout(() => setCopied(false), COPIED_MS)
+          } catch {
+            setManualLink(link)
+          }
         }}><Copy size={14} />{copied ? 'Copied' : 'Copy link'}</button>
         <button className="edit" onClick={edit}><Edit3 size={14} />Edit trip</button>
       </div>
+      {manualLink && <input className="manual-link" readOnly value={manualLink} aria-label="Copy this link"
+        autoFocus onFocus={e => e.target.select()} />}
       <div className="stops">
         <strong title={placeLabel(input.origin)}><i />{stopLabel(input.origin)}</strong>
         <strong title={placeLabel(input.destination)}><MapPin size={17} />{stopLabel(input.destination)}</strong>

@@ -24,7 +24,9 @@ test('share links round trip full precision places and every trip setting', () =
   assert.equal(parsed.input.origin.lat, input.origin.lat)
   assert.equal(parsed.input.origin.lon, input.origin.lon)
   assert.equal(parsed.input.destination, input.destination)
-  assert.equal(new Date(parsed.input.departure).toISOString(), new Date(input.departure).toISOString())
+  // Departures are shared to the minute, the precision of the form's time picker.
+  assert.equal(parsed.input.departure, '2026-08-01T12:30')
+  assert.equal(parsed.input.origin.label, 'A & B, City')
   assert.equal(parsed.input.load, input.load)
   assert.equal(parsed.input.interval, input.interval)
   assert.equal(parsed.input.restBreaks, false)
