@@ -6,7 +6,7 @@ import './style.css'
 import TripMap from './TripMap.jsx'
 import TripForm from './TripForm.jsx'
 import Routes from './Routes.jsx'
-import { colors, levels, planTrip } from './planning.js'
+import { colors, levels, planTrip, PlanValidationError } from './planning.js'
 import { stopName } from './places.js'
 import { sampleTrip } from './sample.js'
 import logo from '../truck.svg'
@@ -99,7 +99,8 @@ function App() {
       if (request.current !== controller) return
       if (controller.signal.aborted && controller.signal.reason !== 'timeout') return
       setDraft(values)
-      setError(controller.signal.reason === 'timeout' ? 'Planning timed out. Try a wider sampling interval.'
+      setError(failure instanceof PlanValidationError ? failure :
+        controller.signal.reason === 'timeout' ? 'Planning timed out. Try a wider sampling interval.'
         : failure instanceof TypeError ? 'Cannot reach the route service. Check your connection and try again.'
         : failure.message)
     } finally {
@@ -135,7 +136,7 @@ function App() {
               <h2>{busy ? 'Planning your trip…' : error ? 'Trip could not be planned' : 'No routes found'}</h2>
               {busy ? <><p>Checking weather at each arrival time.</p><div className="skeleton" />
                 <div className="skeleton" /><button onClick={loadSample}>Cancel and load sample</button></> :
-                <><p>{error || 'Try another departure or destination.'}</p>
+                <><p>{error.message || error || 'Try another departure or destination.'}</p>
                   <button className="primary" onClick={() => edit(false)}>Edit trip</button></>}
             </section>}
         </div>

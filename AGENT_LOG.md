@@ -137,5 +137,6 @@ cases. No duplicate backend tests, new models or backend edits were needed.
 - A2 — Added a No weather data badge for travelable routes with a null average. Zero remains a valid risk score and No Travel has a separate badge.
 - Addressed C5 map resizing, keyboard access, weather drivers, Unknown legend, departure bounds and heatmap scaling. Retained the 90-second client timeout. The initial illustrative trip carries a Sample data label.
 - Integrated the US suggestions endpoint from PR #6. Confirmed full-precision coordinates and free text together on a live Chicago to St. Louis request. The plan contract is unchanged.
+- A3 — Linked validation feedback to its input, including the sampling interval for the checkpoint cap. No interval is changed automatically.
 - Verification passed for 11 client tests and the production build. Chrome checked 320–1440 px layouts, mobile touch, keyboard navigation, stale responses, 429 cooldown and resize behavior. A local 147-frame run covered all 49 hours at about 60 fps with the same map, canvas and path.
 - A1–A5 remain separate follow-ups. The PDF from the first UI release predates this layout.

@@ -180,6 +180,8 @@ label small { display: block; margin-top: 5px; font-weight: 440 }
 .field, .interval { padding: 0 12px; gap: 9px; height: 45px; background: var(--field); border-radius: 9px; border: 1px solid var(--border); font-size: 14px; font-weight: 440; margin-top: 6px; color: var(--muted) }
 .field:focus-within { border-color: var(--accent) }
 .field svg { width: 17px; color: var(--accent) }
+.field:has([aria-invalid=true]), .interval:has([aria-invalid=true]) { border-color: var(--red) }
+.field-error { display: block; color: var(--red); margin-top: 6px }
 .field input { width: 100%; min-width: 0; padding: 0; height: 100%; background: transparent; color: var(--text); outline: none; border: 0 }
 input::placeholder { color: var(--muted); opacity: .9 }
 .swap { position: absolute; top: calc(50% - 5px); right: 15px; z-index: 1; width: 32px; height: 32px; border-radius: 50%; background: var(--card) }

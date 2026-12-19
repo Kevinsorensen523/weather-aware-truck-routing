@@ -7,9 +7,29 @@ export default function TripForm({ initial, onSubmit, onClose, error }) {
   const dialog = useRef(null)
   const [input, setInput] = useState(initial)
   const [bounds, setBounds] = useState(() => departureWindow(new Date()))
-  const update = (key, value) => setInput(prev => ({ ...prev, [key]: value }))
+  const [issues, setIssues] = useState(error.fields ?? {})
+  const [general, setGeneral] = useState(error.general ?? error)
+  function update(key, value) {
+    setInput(prev => ({ ...prev, [key]: value }))
+    setIssues(prev => ({ ...prev, [key]: undefined }))
+    setGeneral('')
+  }
+  function validation(key, label) {
+    return {
+      onInvalid: event => {
+        const message = label + ': ' + event.currentTarget.validationMessage
+        setIssues(prev => ({ ...prev, [key]: message }))
+      },
+      'aria-invalid': !!issues[key],
+      'aria-describedby': issues[key] ? key + '-error' : undefined,
+    }
+  }
+  function message(key) {
+    return issues[key] && <small className="field-error" id={key + '-error'}>{issues[key]}</small>
+  }
   useEffect(() => {
     dialog.current.showModal()
+    dialog.current.querySelector('[aria-invalid=true]')?.focus()
     const timer = setInterval(() => setBounds(departureWindow(new Date())), 60000)
     return () => clearInterval(timer)
   }, [])
@@ -21,36 +41,40 @@ export default function TripForm({ initial, onSubmit, onClose, error }) {
         <button type="button" className="icon" aria-label="Close planner" onClick={onClose}><X /></button>
       </div>
       <div className="places">
-        <PlaceField name="Origin" value={input.origin} onChange={value => update('origin', value)} />
+        <PlaceField name="Origin" error={issues.origin} value={input.origin} onChange={value => update('origin', value)} />
         <button className="swap icon" aria-label="Swap origin and destination" type="button"
-          onClick={() => setInput({ ...input, origin: input.destination, destination: input.origin })}>
+          onClick={() => { update('origin', input.destination); update('destination', input.origin) }}>
           <ArrowDownUp />
         </button>
-        <PlaceField name="Destination" value={input.destination} onChange={value => update('destination', value)} />
+        <PlaceField name="Destination" error={issues.destination} value={input.destination} onChange={value => update('destination', value)} />
       </div>
       <label>Departure
         <span className="field">
-          <input type="datetime-local" value={input.departure} {...bounds}
+          <input type="datetime-local" {...validation('departure', 'Departure')} value={input.departure} {...bounds}
             required onChange={e => update('departure', e.target.value)} />
         </span>
+        {message('departure')}
         <small>Local time · Now through the next 7 days</small>
       </label>
       <label>Load weight
         <span className="field"><Weight />
-          <input type="number" value={input.load} required min="0" max="80000" step="any"
+          <input type="number" {...validation('load', 'Load weight')} value={input.load} required min="0" max="80000" step="any"
             onChange={e => update('load', e.target.value)} placeholder="0–80,000" /> lb
         </span>
+        {message('load')}
       </label>
       <fieldset>
         <legend>Sampling interval</legend>
         <div className="interval">
           {[10, 25, 50].map(interval => <button key={interval} type="button"
+            {...(interval === input.interval && validation('interval', 'Sampling interval'))}
             aria-pressed={input.interval === interval} onClick={() => update('interval', interval)}>
             {interval} mi
           </button>)}
         </div>
+        {message('interval')}
       </fieldset>
-      {error && <p role="alert">{error}</p>}
+      {general && <p role="alert">{general}</p>}
       <button className="primary" type="submit">Compare routes <ArrowRight /></button>
     </form>
   </dialog>

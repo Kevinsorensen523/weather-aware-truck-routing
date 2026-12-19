@@ -9,7 +9,7 @@ function Match({ label, query }) {
   return <>{label.slice(0, start)}<mark>{label.slice(start, end)}</mark>{label.slice(end)}</>
 }
 
-export default function PlaceField({ name, value, onChange }) {
+export default function PlaceField({ name, value, onChange, error }) {
   const id = useId()
   const [searching, setSearching] = useState(false)
   const [matches, setMatches] = useState([])
@@ -80,12 +80,14 @@ export default function PlaceField({ name, value, onChange }) {
     <div className="field">
       {name === 'Origin' ? <CircleDot /> : <MapPin />}
       <input id={id} value={text} role="combobox" aria-autocomplete="list" autoComplete="off"
+        aria-invalid={!!error} aria-describedby={error ? id + '-error' : undefined}
         aria-expanded={open && matches.length > 0} aria-controls={id + '-list'}
         aria-activedescendant={active >= 0 ? id + '-' + active : undefined}
         placeholder="City, address or coordinates" required maxLength={200}
         onChange={e => { close(); onChange(e.target.value); setSearching(true) }}
         onBlur={close} onKeyDown={keyDown} />
     </div>
+    {error && <small id={id + '-error'} className="field-error">{error}</small>}
     <div className="suggestions" hidden={!open || (!matches.length && !status)}>
       <div role="listbox" aria-label={name + ' suggestions'} id={id + '-list'}>
         {matches.map((place, i) => <div role="option" id={id + '-' + i} key={place.label}
