@@ -12,7 +12,7 @@ const metrics = [
 
 export default function RouteComparison({ plan, selected, select }) {
   return <details className="route-comparison">
-    <summary>Compare routes</summary>
+    <summary>Route comparison</summary>
     <div className="comparison-scroll" role="region" aria-label="Route comparison" tabIndex={0}>
       <table>
         <caption>Weather risk at the truck’s arrival</caption>

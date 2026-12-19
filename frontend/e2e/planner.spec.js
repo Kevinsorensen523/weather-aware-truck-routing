@@ -157,6 +157,21 @@ test('no stale recommendation on upstream error, empty results or No Travel', as
   await expect(page.locator('.card').getByText('Recommended', { exact: true })).toHaveCount(0)
 })
 
+test('route comparison sits below the cards and hides for a single route', async ({ page }) => {
+  const comparison = page.locator('.route-comparison')
+  await expect(comparison.locator('summary')).toHaveText('Route comparison')
+  // Below the last route card, so the cards stay at the top of the panel.
+  const lastCard = page.locator('.card').last()
+  expect((await comparison.boundingBox()).y).toBeGreaterThan((await lastCard.boundingBox()).y)
+  const single = sample()
+  single.routes = single.routes.slice(0, 1)
+  await page.route(planUrl, route => route.fulfill({ json: { success: true, data: single } }))
+  await button(page, 'Edit trip').click()
+  await button(page, 'Compare routes').click()
+  await expect(page.getByText('Only one reasonable route exists')).toBeVisible()
+  await expect(comparison).toHaveCount(0)
+})
+
 test.describe('phone layout', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
   test('trip panel and checkpoint work with touch', async ({ page }) => {
