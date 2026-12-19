@@ -676,15 +676,17 @@ with No Travel miles. Rank 1 is recommended only when it is eligible.
   Rain is `rain` + `showers`. Snow is `snowfall`. Open-Meteo reports each as a
   total for the preceding hour, which is already a per-hour rate.
 - **Three distinct routes:** every successful plan has exactly three routes.
-  OSRM's alternatives are used first. If fewer than three are usable, the
-  planner asks OSRM for the fastest route through up to six via points beside
-  the trip's midpoint (offset by 12%, 25% and 38% of the straight-line
-  distance, both sides), within 25 s. Routes are compared after resampling
+  The router's own alternatives are used first. If fewer than three are
+  usable, the planner asks for the fastest route through up to ten via points,
+  nearest first, within 25 s. Six are at the trip's midpoint, offset sideways by
+  12%, 25% and 38% of the straight-line distance on both sides. Four are at one
+  third and two thirds of the way, offset by 20% on both sides, to find
+  corridors that split early or late. Routes are compared after resampling
   every 0.25 mi, so vertex density and direction do not matter; a point counts
   as shared when the other route passes within 0.5 mi (both carriageways of a
-  divided highway are one corridor). Each pair must have at least 25% of each
+  divided highway are one corridor). Each pair must have at least 20% of each
   route's length unshared. Candidates are rejected when they take more than
-  140% of the fastest route's time, start or end more than 1 mi from it, loop
+  160% of the fastest route's time, start or end more than 1 mi from it, loop
   back over themselves, or need a via point that OSRM moved more than 15 mi.
   Triples are chosen by checking every combination, not greedily. Weather is
   fetched only after three routes are chosen. Otherwise the answer is 422
@@ -693,17 +695,9 @@ with No Travel miles. Rank 1 is recommended only when it is eligible.
   other road exists. Single-corridor trips such as Cheyenne to Rock Springs and
   Sacramento to Reno over Donner Pass fail this way; the storm replay test
   feeds its recorded I-80 route straight to the planner.
-- **Truck restrictions:** set `ORS_API_KEY` (a free openrouteservice key) to
-  route on its truck profile, `driving-hgv`. The truck is a tractor with a
-  53 ft trailer: 13 ft 6 in high, 8 ft 6 in wide, 72 ft long. Its gross weight is
-  the load plus 35,000 lb tare, so heavier loads avoid more weight-limited
-  roads. `hazmat: true` in the plan request avoids roads closed to hazardous
-  materials. openrouteservice returns alternatives only below 100 km, so the
-  other two routes come from the via-point search. Each plan uses up to 7 truck
-  routing requests, and responses are cached for 15 min.
-  `timing_model.routing_profile` says which network was used. Without a key,
-  the public OSRM car profile is used and only the speed cap adjusts for
-  trucks.
+- **Truck restrictions:** the public OSRM server uses a car profile, so truck
+  limits (height, weight, hazmat) are not modeled; only the speed cap above
+  adjusts for trucks.
 - **Public upstream services:** geocoding (Nominatim), autocomplete (Photon),
   routing (OSRM demo server) and weather (Open-Meteo) are free public servers
   with no service guarantee. When one is down or slow the API answers with
@@ -741,6 +735,9 @@ deploy, even without a bump.
 
 | Version | Release PR | Highlights |
 |---|---|---|
+| 1.6.0 | #52, #53, #55, #58, #59 | Rules check proves each brief rule; share-trip links; wider three-route search (15 of 18 test trips) |
+| 1.5.0 | #49, #50, #51 | Require three distinct routes (422 when fewer exist); keep trips after refresh; slower truck playback with speeds up to 8× |
+| 1.4.0 | #44-#47 | Route weather comparison, upcoming hazard alerts while following, and HTTPS app domain |
 | 1.3.2 | #42 | Location fields offer recent places and popular truck hubs before typing |
 | 1.3.1 | #39 | Shorter route panel: cards first, timing, roads and departure time folded to one line; a note when fewer than three routes exist |
 | 1.3.0 | #37 | Follow-truck driver view; the forecast timeline grows with long trips (up to 120 h) |
