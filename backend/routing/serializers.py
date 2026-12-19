@@ -7,6 +7,7 @@ from django.utils import timezone as dj_timezone
 from rest_framework import serializers
 
 from routing.services.geo_utils import ALLOWED_SAMPLING_INTERVALS_MILES
+from routing.services.geocoding import parse_lat_lon
 
 MAX_LOCATION_LENGTH = 200
 MIN_LOAD_WEIGHT_LB = 0
@@ -14,12 +15,27 @@ MAX_LOAD_WEIGHT_LB = 80_000  # US federal gross vehicle weight limit
 DEFAULT_SAMPLING_INTERVAL_MILES = 25
 DEPARTURE_PAST_TOLERANCE = timedelta(hours=1)
 DEPARTURE_MAX_AHEAD = timedelta(days=7)
+COORDINATE_COMPARE_DECIMALS = 5  # about 1 m; finer differences are the same place
 
 
 MIN_SUGGEST_QUERY_LENGTH = 3
 MAX_SUGGEST_QUERY_LENGTH = 100
 MAX_SUGGEST_LIMIT = 8
 DEFAULT_SUGGEST_LIMIT = 5
+
+
+def location_key(text: str) -> tuple:
+    """Comparable identity of a location input.
+
+    ``"lat,lon"`` inputs compare by value, so ``"40,-100"`` and
+    ``"40.0, -100.000"`` are the same place; other text compares
+    case-insensitively with whitespace collapsed.
+    """
+    coords = parse_lat_lon(text)
+    if coords is not None:
+        return ("coords", round(coords[0], COORDINATE_COMPARE_DECIMALS) + 0.0,
+                round(coords[1], COORDINATE_COMPARE_DECIMALS) + 0.0)
+    return ("text", " ".join(text.split()).lower())
 
 
 class PlaceSuggestQuerySerializer(serializers.Serializer):
@@ -49,6 +65,6 @@ class RoutePlanRequestSerializer(serializers.Serializer):
         return aware
 
     def validate(self, attrs: dict) -> dict:
-        if " ".join(attrs["origin"].split()).lower() == " ".join(attrs["destination"].split()).lower():
+        if location_key(attrs["origin"]) == location_key(attrs["destination"]):
             raise serializers.ValidationError("Origin and destination must be different.")
         return attrs

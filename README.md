@@ -360,7 +360,7 @@ final geocoding of free text in `POST /api/routes/plan/` still uses Nominatim.
 | Field | Type | Rules |
 |---|---|---|
 | `origin` | string | Required, 1–200 chars; a place name or `"lat,lon"` |
-| `destination` | string | Required, must differ from the origin |
+| `destination` | string | Required, must differ from the origin. Names compare case-insensitively with spaces collapsed; `"lat,lon"` inputs compare by value rounded to 5 decimals (about 1 m), so `"40,-100"` and `"40.0, -100.000"` are the same place (HTTP 400, `non_field_errors`) |
 | `departure_datetime` | ISO-8601 | From 1 h ago up to 7 days ahead; a value without a timezone is read as UTC |
 | `load_weight_lb` | number | 0 – 80,000 |
 | `sampling_interval_miles` | int | `10`, `25` or `50` (default `25`) |
@@ -460,6 +460,14 @@ with No Travel miles. Rank 1 is recommended only when it is eligible.
   in process memory (LocMemCache).
 - **Throttling:** the limit applies per process. With several workers, use a
   shared cache such as Redis.
+- **Logging and privacy:** location text is never written to the server log.
+  An unknown location is logged as `location_not_found` with a 12-character
+  SHA-256 fingerprint (`query_sha256`) of the normalized text, and upstream
+  connection failures log only the error type, because the error text can
+  contain the request's query string. The API response still echoes the
+  location back to the client that sent it. Neither gunicorn nor Caddy writes
+  access logs in the provided deployment, so `?q=` autocomplete queries are
+  not recorded either.
 - **Request time:** checkpoints from every route share one weather window and
   are fetched in parallel, in batches of 50 points with up to 4 requests in
   flight. Los Angeles → New York at 10 mi (2 routes, about 560 checkpoints)

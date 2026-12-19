@@ -57,7 +57,8 @@ def get_json(
         logger.warning("%s request timed out: %s", service, url)
         raise UpstreamTimeout(f"The {service} service timed out.") from exc
     except requests.exceptions.RequestException as exc:
-        logger.warning("%s request failed: %s (%s)", service, url, exc)
+        # The exception text can include the full query string (user locations), so log its type only.
+        logger.warning("%s request failed: %s (%s)", service, url, type(exc).__name__)
         raise UpstreamUnavailable(f"The {service} service is unreachable.") from exc
 
     accepted = response.ok or response.status_code in accept_status
