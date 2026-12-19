@@ -1,0 +1,19 @@
+[Unit]
+Description=Weather-Aware Truck Routing API (gunicorn)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/weather-aware-truck-routing/backend
+EnvironmentFile=/etc/weather-routing/env
+ExecStart=/home/ubuntu/weather-aware-truck-routing/backend/.venv/bin/gunicorn config.wsgi:application \
+  --bind 127.0.0.1:8100 --workers 2 --timeout 120 --access-logfile - --error-logfile -
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

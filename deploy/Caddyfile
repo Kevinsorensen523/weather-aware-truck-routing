@@ -1,0 +1,16 @@
+# Site block for the app (appended to /etc/caddy/Caddyfile on the server).
+:8000 {
+	encode gzip
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8100 {
+			transport http {
+				read_timeout 120s
+			}
+		}
+	}
+	handle {
+		root * /srv/weather-routing/dist
+		try_files {path} /index.html
+		file_server
+	}
+}
