@@ -15,11 +15,12 @@ const report = {
   ],
 }
 
-test.beforeEach(async ({ page }) => {
-  await page.route('https://tile.openstreetmap.org/**', route => route.fulfill({
+test.beforeEach(async ({ context, page }) => {
+  await context.route('https://tile.openstreetmap.org/**', route => route.fulfill({
     contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/>',
   }))
-  await page.route('**/api/rules/check/', route => route.fulfill({ json: { success: true, data: report } }))
+  await context.route('**/api/**', route => route.abort())
+  await context.route('**/api/rules/check/', route => route.fulfill({ json: { success: true, data: report } }))
 })
 
 test('the risk guide runs the brief rules on the backend and shows each result', async ({ page }) => {

@@ -453,6 +453,13 @@ Expected:
     without a new request. A new tab still opens on the first screen.
 13. Open **Risk guide** and choose **Run rules check**. Expect "All 35 checks
     pass", with each recommendation criterion deciding its own case.
+14. Plan a trip with suggested places and choose **Copy link**. Check that the
+    URL includes both place labels and exact coordinates. Open it in a new tab:
+    the trip should plan once, and the trip parameters should disappear from the
+    address bar. Refresh to confirm the saved trip returns without another plan
+    request. Edit a stop, replan, then refresh and confirm the edited trip stays.
+    If clipboard access is unavailable, **Copy this link** shows the
+    link in a selected, read-only field.
 
 For keyboard navigation, select a route and open its checkpoint list. Each
 entry shows the arrival forecast, condition levels and risk drivers. Use

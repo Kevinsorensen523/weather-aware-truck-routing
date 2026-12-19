@@ -17,29 +17,34 @@ test('hour 0 and hour 48 combine every route and omit missing weather without hi
 
 test('share links round trip coordinates, place names, and every trip setting to minute precision', () => {
   const input = { origin: { label: 'A & B, City', lat: 39.1234567890123, lon: -104.9876543210987 },
-    destination: 'City / Station? #1', departure: '2026-08-01T12:30:45.123', load: '28000.5', interval: 25, restBreaks: false }
+    destination: { label: 'City / Station? #1', lat: -40.51234567890123, lon: 70.25123456789012 },
+    departure: '2026-08-01T12:30:45.123', load: '28000.5', interval: 25, restBreaks: false }
   const link = buildTripLink(input, 'https://skyhaul.example/trip')
   const url = new URL(link)
   const parsed = parseTripLink(link, new Date('2026-07-31T00:00:00Z'))
   assert.deepEqual(parsed.errors, {})
   assert.equal(url.searchParams.get('origin'), '39.1234567890123,-104.9876543210987')
   assert.equal(url.searchParams.get('origin_label'), 'A & B, City')
+  assert.equal(url.searchParams.get('destination'), '-40.51234567890123,70.25123456789012')
+  assert.equal(url.searchParams.get('destination_label'), 'City / Station? #1')
   assert.equal(parsed.input.origin.label, input.origin.label)
   assert.equal(parsed.input.origin.lat, input.origin.lat)
   assert.equal(parsed.input.origin.lon, input.origin.lon)
-  assert.equal(parsed.input.destination, input.destination)
+  assert.equal(parsed.input.destination.label, input.destination.label)
+  assert.equal(parsed.input.destination.lat, input.destination.lat)
+  assert.equal(parsed.input.destination.lon, input.destination.lon)
   assert.equal(new Date(parsed.input.departure).getTime(), Math.round(new Date(input.departure).getTime() / 60000) * 60000)
   assert.equal(parsed.input.load, input.load)
   assert.equal(parsed.input.interval, input.interval)
   assert.equal(parsed.input.restBreaks, false)
 })
 
-test('coordinate links use their coordinates when a place label is missing', () => {
-  const parsed = parseTripLink('?origin=39.1234567890123%2C-104.9876543210987&destination=-40.5%2C70.25&departure=2026-08-01T12%3A30%3A00Z&load=10&interval=25&rest_breaks=true',
+test('coordinate links keep supplied labels and fall back to coordinates when labels are missing', () => {
+  const parsed = parseTripLink('?origin=39.1234567890123%2C-104.9876543210987&destination=-40.5%2C70.25&destination_label=Waypoint&departure=2026-08-01T12%3A30%3A00Z&load=10&interval=25&rest_breaks=true',
     new Date('2026-07-31T00:00:00Z'))
   assert.deepEqual(parsed.errors, {})
   assert.equal(parsed.input.origin.label, '39.1234567890123,-104.9876543210987')
-  assert.equal(parsed.input.destination.label, '-40.5,70.25')
+  assert.equal(parsed.input.destination.label, 'Waypoint')
 })
 
 test('share link parsing ignores unknown parameters and decodes encoded values', () => {

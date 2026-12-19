@@ -70,6 +70,9 @@ aside { border-right: 1px solid var(--border); z-index: 1; background: var(--bas
 .trip-actions { float: right; display: flex; gap: 6px }
 .edit { border: 1px solid var(--border); padding: 7px 10px; border-radius: 8px; color: var(--accent); background: var(--card); font-size: 12px }
 .edit:hover { border-color: var(--accent) }
+.copy-fallback { clear: both; display: grid; gap: 6px; margin: 10px 0; color: var(--muted); font-size: 12px }
+.copy-fallback input { width: 100%; min-width: 0; padding: 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--field) }
+.copy-fallback input:focus { outline: 2px solid var(--accent); outline-offset: 1px }
 .stops { display: grid; gap: 10px; position: relative; padding-right: 10px }
 .stops strong { display: block; padding-left: 29px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 18px; letter-spacing: -.45px; line-height: 25px; font-weight: 650 }
 .stops::before { position: absolute; left: 8px; top: 21px; height: 17px; border-left: 2px dotted var(--muted); content: '' }

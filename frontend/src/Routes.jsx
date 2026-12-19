@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import RouteComparison from './RouteComparison.jsx'
 import { CalendarDays, Check, ChevronRight, Clock3, Copy, Edit3, List, MapPin, Milestone, ShieldCheck, Weight } from 'lucide-react'
 import { colors, dateTime, duration, levels, riskSegments, routeColors, unknown } from './planning.js'
@@ -71,6 +71,15 @@ function stopLabel(place) {
 export default function Routes({ plan, input, selected, select, onPoint, edit, replan, onRoad, road }) {
   const [listing, setListing] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [copyFallback, setCopyFallback] = useState('')
+  const copyField = useRef(null)
+  const copiedTimer = useRef(null)
+  useEffect(() => () => clearTimeout(copiedTimer.current), [])
+  useEffect(() => {
+    if (!copyFallback) return
+    copyField.current?.focus()
+    copyField.current?.select()
+  }, [copyFallback])
   const { routes } = plan
   const chosen = routes.find(route => route.route_id === selected)
   const best = routes.find(route => route.is_recommended)
@@ -78,11 +87,26 @@ export default function Routes({ plan, input, selected, select, onPoint, edit, r
     <section className="trip">
       <div className="trip-actions">
         <button className="edit" onClick={async () => {
-          await navigator.clipboard.writeText(buildTripLink(input, window.location.href))
-          setCopied(true)
+          clearTimeout(copiedTimer.current)
+          const link = buildTripLink(input, window.location.href)
+          try {
+            if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable')
+            await navigator.clipboard.writeText(link)
+            setCopyFallback('')
+            setCopied(true)
+            copiedTimer.current = setTimeout(() => setCopied(false), 2000)
+          } catch {
+            setCopied(false)
+            setCopyFallback(link)
+          }
         }}><Copy size={14} />{copied ? 'Copied' : 'Copy link'}</button>
         <button className="edit" onClick={edit}><Edit3 size={14} />Edit trip</button>
       </div>
+      {copyFallback && <div className="copy-fallback">
+        <label htmlFor="share-link-fallback">Copy this link</label>
+        <input ref={copyField} id="share-link-fallback" aria-label="Shareable trip link" readOnly
+          value={copyFallback} onFocus={event => event.currentTarget.select()} />
+      </div>}
       <div className="stops">
         <strong title={placeLabel(input.origin)}><i />{stopLabel(input.origin)}</strong>
         <strong title={placeLabel(input.destination)}><MapPin size={17} />{stopLabel(input.destination)}</strong>

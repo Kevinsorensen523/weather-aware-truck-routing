@@ -11,13 +11,13 @@ const sample = () => {
   return { ...plan, sample: false }
 }
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ context, page }) => {
   // Avoid external traffic and keep the map deterministic in CI.
-  await page.route('https://tile.openstreetmap.org/**', route => route.fulfill({
+  await context.route('https://tile.openstreetmap.org/**', route => route.fulfill({
     contentType: 'image/svg+xml',
     body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/>',
   }))
-  await page.route('**/api/**', route => route.abort())
+  await context.route('**/api/**', route => route.abort())
   await page.goto('/')
   await page.getByRole('button', { name: 'View sample trip', exact: true }).click()
   await expect(page.locator('.card').getByText('Recommended', { exact: true })).toBeVisible()
@@ -365,7 +365,8 @@ test('a shared trip reload restores the saved plan without replanning', async ({
   expect(sent).toHaveLength(1)
   expect(sent[0]).toMatchObject({ origin: 'New York & Newark', destination: 'Rue de École', load_weight_lb: 28000,
     sampling_interval_miles: 50, rest_breaks: false })
-  await expect.poll(() => new URL(page.url()).searchParams.has('origin')).toBe(false)
+  await expect.poll(() => ['origin', 'origin_label', 'destination', 'destination_label', 'departure', 'load', 'interval', 'rest_breaks']
+    .every(key => !new URL(page.url()).searchParams.has(key))).toBe(true)
   expect(new URL(page.url()).searchParams.get('utm_source')).toBe('browser-check')
   await page.reload()
   await expect(page.locator('.card')).toHaveCount(3)
@@ -414,6 +415,8 @@ test('Copy link shares the current trip settings', async ({ page }) => {
   const url = new URL(link)
   expect(url.searchParams.get('origin')).toBe('Denver, CO')
   expect(url.searchParams.get('destination')).toBe('Kansas City, MO')
+  expect(url.searchParams.has('origin_label')).toBe(false)
+  expect(url.searchParams.has('destination_label')).toBe(false)
   expect(url.searchParams.get('load')).toBe('28000')
   expect(url.searchParams.get('interval')).toBe('50')
   expect(url.searchParams.get('rest_breaks')).toBe('true')

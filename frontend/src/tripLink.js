@@ -1,6 +1,8 @@
 import { localTime } from './planning.js'
 
-const tripLinkKeys = ['origin', 'destination', 'departure', 'load', 'interval', 'rest_breaks']
+export const tripLinkKeys = Object.freeze([
+  'origin', 'origin_label', 'destination', 'destination_label', 'departure', 'load', 'interval', 'rest_breaks',
+])
 
 function linkPlaceValue(place) {
   if (typeof place === 'string') return place
@@ -13,14 +15,23 @@ export function buildTripLink(input, baseUrl) {
   url.search = ''
   const values = {
     origin: linkPlaceValue(input.origin),
+    origin_label: linkPlaceLabel(input.origin),
     destination: linkPlaceValue(input.destination),
+    destination_label: linkPlaceLabel(input.destination),
     departure: new Date(input.departure).toISOString(),
     load: String(input.load),
     interval: String(input.interval),
     rest_breaks: String(input.restBreaks ?? true),
   }
-  for (const key of tripLinkKeys) url.searchParams.set(key, values[key])
+  for (const key of tripLinkKeys) {
+    if (values[key] !== null) url.searchParams.set(key, values[key])
+  }
   return url.toString()
+}
+
+function linkPlaceLabel(place) {
+  if (typeof place !== 'object' || !Number.isFinite(place?.lat) || !Number.isFinite(place?.lon)) return null
+  return typeof place.label === 'string' && place.label.trim() ? place.label : linkPlaceValue(place)
 }
 
 function readTripLinkParams(source) {
@@ -28,12 +39,13 @@ function readTripLinkParams(source) {
   return new URL(source, 'https://skyhaul.invalid').searchParams
 }
 
-function sharedPlace(value) {
+function sharedPlace(value, label) {
   const pair = /^\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*,\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*$/.exec(value)
   if (!pair) return value
   const lat = Number(pair[1])
   const lon = Number(pair[2])
-  return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { label: `${lat},${lon}`, lat, lon } : value
+  return Math.abs(lat) <= 90 && Math.abs(lon) <= 180
+    ? { label: label?.trim() || `${lat},${lon}`, lat, lon } : value
 }
 
 function validUtcIso(value) {
@@ -47,8 +59,7 @@ function validUtcIso(value) {
 }
 
 function localDateTime(date) {
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString()
-  return date.getUTCMilliseconds() ? local.slice(0, 23) : local.slice(0, 19)
+  return localTime(date)
 }
 
 export function parseTripLink(source, now = new Date()) {
@@ -59,17 +70,23 @@ export function parseTripLink(source, now = new Date()) {
 
   for (const key of ['origin', 'destination']) {
     const value = params.get(key) ?? ''
+    const labelValue = params.get(key + '_label')
     const label = key === 'origin' ? 'Origin' : 'Destination'
     if (!value.trim()) errors[key] = `${label}: Enter ${key === 'origin' ? 'an origin' : 'a destination'}.`
     else if (value.length > 200) errors[key] = `${label}: Use 200 characters or fewer.`
-    else input[key] = sharedPlace(value)
+    else if (labelValue?.length > 200) errors[key] = `${label}: Use 200 characters or fewer.`
+    else input[key] = sharedPlace(value, labelValue)
   }
 
   const departure = validUtcIso(params.get('departure') ?? '')
   if (!departure) errors.departure = 'Departure: Enter a valid UTC date and time.'
   else if (departure.getTime() < now.getTime()) errors.departure = 'Departure: Choose a future time.'
-  else if (departure.getTime() > now.getTime() + 7 * 86400000) errors.departure = 'Departure: Choose a time within the next 7 days.'
-  else input.departure = localDateTime(departure)
+  else {
+    const rounded = new Date(Math.round(departure.getTime() / 60000) * 60000)
+    if (rounded.getTime() < now.getTime()) errors.departure = 'Departure: Choose a future time.'
+    else if (rounded.getTime() > now.getTime() + 7 * 86400000) errors.departure = 'Departure: Choose a time within the next 7 days.'
+    else input.departure = localDateTime(rounded)
+  }
 
   const loadText = params.get('load') ?? ''
   const normalizedLoad = loadText.trim()

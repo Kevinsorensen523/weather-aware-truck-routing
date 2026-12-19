@@ -1,11 +1,11 @@
 import { test, expect } from 'playwright/test'
 
-test.beforeEach(async ({ page }) => {
-  await page.route('https://tile.openstreetmap.org/**', route => route.fulfill({
+test.beforeEach(async ({ context, page }) => {
+  await context.route('https://tile.openstreetmap.org/**', route => route.fulfill({
     contentType: 'image/svg+xml',
     body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/>',
   }))
-  await page.route('**/api/**', route => route.abort())
+  await context.route('**/api/**', route => route.abort())
   await page.goto('/')
   await page.getByRole('button', { name: 'View sample trip', exact: true }).click()
   await expect(page.locator('.card').getByText('Recommended', { exact: true })).toBeVisible()
