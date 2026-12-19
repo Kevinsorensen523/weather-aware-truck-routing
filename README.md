@@ -29,6 +29,21 @@ POST /api/routes/plan/
   └─ planner.py    assembles the JSON response (views.py only validates and delegates)
 ```
 
+### External services
+
+All are free public services; none needs an API key.
+
+| Service | Used for | Where | Cache |
+|---|---|---|---|
+| [OSRM](https://router.project-osrm.org) demo server | Route alternatives and via-point routes, with per-step distance, duration and road names | `osrm.py`, `route_search.py` | 15 min |
+| [Open-Meteo](https://open-meteo.com) forecast API | Hourly wind, gusts, rain, showers and snowfall at each checkpoint and for the heatmap | `weather.py` | 30 min |
+| [Nominatim](https://nominatim.openstreetmap.org) (OpenStreetMap) | Typed place names to coordinates | `geocoding.py` | 24 h |
+| [Photon](https://photon.komoot.io) (Komoot) | US place suggestions while typing | `places.py` | 24 h |
+| [NWS API](https://api.weather.gov) | Active official weather alerts along each route (shown, not ranked) | `alerts.py` | 10 min |
+| [OpenStreetMap tiles](https://tile.openstreetmap.org) | Map background in the browser | `TripMap.jsx` | browser |
+
+Every base URL can be changed through an environment variable (see Setup).
+
 | Path | Purpose |
 |---|---|
 | `frontend/src/main.jsx` | Planner state, theme and risk guide |
@@ -412,8 +427,9 @@ Expected:
    location field. Use the arrow keys and Enter to select a US suggestion,
    or press Escape and submit free text. A selected place sends its full
    coordinates. Editing the label clears the selection.
-   Choose a local departure within the next seven days and click **Compare routes**.
-   The app converts local time to UTC. Check all available cards and the
+   Choose a departure within the next seven days and click **Compare routes**.
+   The departure is read in the US time zone chosen in the form (Central by
+   default, see item 15) and sent to the API as UTC. Check all available cards and the
    recommendation explanation. A live plan always shows three distinct routes.
    When only one road corridor is reasonable (for example Cheyenne to Rock
    Springs, I-80 only), the planner answers 422 `insufficient_distinct_routes`
@@ -750,6 +766,8 @@ deploy, even without a bump.
 
 | Version | Release PR | Highlights |
 |---|---|---|
+| 1.6.2 | #65 | US time zone in the trip form with its UTC offset; clickable heatmap (risk at the slider hour vs when the truck passes); "When to avoid" per route |
+| 1.6.1 | #60, #63 | Share-link polish (label length limit, refocused copy field); sample heatmap matches the checkpoint the truck is passing |
 | 1.6.0 | #52, #53, #55, #58, #59 | Rules check proves each brief rule; share-trip links; wider three-route search (15 of 18 test trips) |
 | 1.5.0 | #49, #50, #51 | Require three distinct routes (422 when fewer exist); keep trips after refresh; slower truck playback with speeds up to 8× |
 | 1.4.0 | #44-#47 | Route weather comparison, upcoming hazard alerts while following, and HTTPS app domain |
