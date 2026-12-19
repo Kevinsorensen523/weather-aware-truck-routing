@@ -98,8 +98,11 @@ export function departureWindow(now) {
 
 // Where the truck is after `fraction` (0–1) of the trip. The backend's ETAs are
 // proportional to distance, so the same fraction of the route length is used here.
+// `westbound` follows the whole trip (origin vs destination), so the truck does not
+// flip back and forth on small zigzags of real road geometry.
 export function positionAlong(geometry, fraction) {
   if (!geometry?.length) return null
+  const westbound = geometry[geometry.length - 1][1] < geometry[0][1]
   const scale = Math.cos(geometry[0][0] * Math.PI / 180)
   const lengths = geometry.slice(1).map(([lat, lon], i) =>
     Math.hypot(lat - geometry[i][0], (lon - geometry[i][1]) * scale))
@@ -109,12 +112,12 @@ export function positionAlong(geometry, fraction) {
     const [a, b] = [geometry[i], geometry[i + 1]]
     if (remaining <= lengths[i] || i === lengths.length - 1) {
       const t = lengths[i] ? Math.min(remaining / lengths[i], 1) : 1
-      return { lat: a[0] + (b[0] - a[0]) * t, lon: a[1] + (b[1] - a[1]) * t, westbound: b[1] < a[1] }
+      return { lat: a[0] + (b[0] - a[0]) * t, lon: a[1] + (b[1] - a[1]) * t, westbound }
     }
     remaining -= lengths[i]
   }
   const [lat, lon] = geometry[geometry.length - 1]
-  return { lat, lon, westbound: false }
+  return { lat, lon, westbound }
 }
 
 export function truckProgress(route, hour) {

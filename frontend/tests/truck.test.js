@@ -26,3 +26,10 @@ test('truck progress follows forecast hours and stops at arrival', () => {
   assert.deepEqual(truckProgress(route, 5), { fraction: 0.5, arrived: false })
   assert.deepEqual(truckProgress(route, 12), { fraction: 1, arrived: true })
 })
+
+test('truck direction follows the whole trip, not each zigzag', () => {
+  const eastWithJog = [[40, -100], [40, -99], [40.1, -99.2], [40, -98]]
+  assert.equal(positionAlong(eastWithJog, 0.55).westbound, false)
+  const west = [[40, -98], [40.1, -97.9], [40, -100]]
+  assert.equal(positionAlong(west, 0.1).westbound, true)
+})
