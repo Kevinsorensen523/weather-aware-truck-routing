@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import RouteComparison from './RouteComparison.jsx'
+import { instant } from './timeZone.js'
 import { CalendarDays, Check, ChevronRight, Clock3, Copy, Edit3, List, MapPin, Milestone, ShieldCheck, Weight } from 'lucide-react'
 import { colors, dateTime, duration, levels, riskSegments, routeColors, unknown } from './planning.js'
 import { buildTripLink } from './tripLink.js'
@@ -114,8 +115,7 @@ export default function Routes({ plan, input, selected, select, onPoint, edit, r
         <strong title={placeLabel(input.destination)}><MapPin size={17} />{stopLabel(input.destination)}</strong>
       </div>
       <div className="params">
-        <span title="Local departure"><CalendarDays />{new Date(input.departure).toLocaleString('en-US',
-          { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
+        <span title="Departure"><CalendarDays />{dateTime.format(instant(input.departure))}</span>
         <span title="Load weight"><Weight />{Number(input.load).toLocaleString('en-US')} lb</span>
         <span title="Sampling interval"><Milestone />{input.interval} mi</span>
         <span title="Hours-of-Service rest stops in the ETAs">{input.restBreaks === false ? 'No rest stops' : 'HOS stops'}</span>

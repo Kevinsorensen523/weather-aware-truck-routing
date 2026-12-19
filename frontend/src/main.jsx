@@ -13,6 +13,7 @@ import { stopName } from './places.js'
 import { sampleTrip } from './sample.js'
 import { loadTrip, saveTrip } from './session.js'
 import RulesCheck from './RulesCheck.jsx'
+import { getTimeZone, instant, loadTimeZone, saveTimeZone, setTimeZone, wallTime } from './timeZone.js'
 import logo from '../truck.svg'
 
 function RiskGuide() {
@@ -61,6 +62,15 @@ function Welcome({ plan, sample }) {
   </section>
 }
 
+// Before the first render, so a restored trip's departure reads in the saved zone.
+loadTimeZone()
+
+// The same moment as a datetime-local value in another zone; blank or invalid values stay as they are.
+function inZone(value, from, to) {
+  const moment = instant(value, from)
+  return Number.isNaN(moment.getTime()) ? value : wallTime(moment, to)
+}
+
 function SampleNotice({ plan }) {
   return <p className="sample-note" role="note">
     <FlaskConical size={15} aria-hidden="true" />
@@ -100,6 +110,15 @@ function App() {
   // Move focus to the outage panel so keyboard users are not left on <body>.
   useEffect(() => { if (retry) outage.current?.focus() }, [retry])
   const [light, setLight] = useState(false)
+  const [zone, setZone] = useState(getTimeZone)
+  // A new zone keeps the shown trip's departure moment; only how it reads changes.
+  function changeZone(next) {
+    const from = getTimeZone()
+    if (!setTimeZone(next)) return
+    saveTimeZone(next)
+    setTrip(current => ({ ...current, input: { ...current.input, departure: inZone(current.input.departure, from, next) } }))
+    setZone(next)
+  }
   const [expanded, setExpanded] = useState(true)
   const request = useRef(null)
   const [planId, setPlanId] = useState(0)
@@ -231,9 +250,9 @@ function App() {
             </section>}
         </div>
       </aside>
-      <TripMap routes={plan.routes} {...{ selected, select, names, focus, close, planId }} highlight={road} onPoint={openPoint} />
+      <TripMap routes={plan.routes} {...{ selected, select, names, focus, close, planId, zone }} highlight={road} onPoint={openPoint} />
     </main>
-    {draft && <TripForm initial={draft} error={error} onClose={() => setDraft(null)} onSubmit={submit} />}
+    {draft && <TripForm initial={draft} error={error} onClose={() => setDraft(null)} onSubmit={submit} zone={zone} onZone={changeZone} />}
   </div>
 }
 

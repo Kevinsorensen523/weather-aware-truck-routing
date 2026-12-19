@@ -1,4 +1,5 @@
 import { localTime } from './planning.js'
+import { instant } from './timeZone.js'
 
 export const tripLinkKeys = Object.freeze([
   'origin', 'origin_label', 'destination', 'destination_label', 'departure', 'load', 'interval', 'rest_breaks',
@@ -22,7 +23,7 @@ export function buildTripLink(input, baseUrl) {
   const values = {
     origin: linkPlaceValue(input.origin), origin_label: linkPlaceLabel(input.origin),
     destination: linkPlaceValue(input.destination), destination_label: linkPlaceLabel(input.destination),
-    departure: new Date(input.departure).toISOString(), load: String(input.load), interval: String(input.interval),
+    departure: instant(input.departure).toISOString(), load: String(input.load), interval: String(input.interval),
     rest_breaks: String(input.restBreaks ?? true),
   }
   for (const key of tripLinkKeys) if (values[key] !== null) url.searchParams.set(key, values[key])

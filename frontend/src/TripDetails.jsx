@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { AlertTriangle, BedDouble, ChevronDown, Clock3, Coffee, Route as RouteIcon } from 'lucide-react'
 import { colors, duration, hoursLabel, localTime, majorRoads, unknown } from './planning.js'
+import { zoneFormat } from './timeZone.js'
 
-const dayTime = new Intl.DateTimeFormat('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+// Looked up on each call, so times follow the chosen US zone.
+const dayTime = { format: date => zoneFormat({ weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(date) }
 const severityRank = { Extreme: 0, Severe: 1, Moderate: 2, Minor: 3 }
 
 function miles(value) {
