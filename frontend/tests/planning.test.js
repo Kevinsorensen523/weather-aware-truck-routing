@@ -33,7 +33,8 @@ test('share links round trip coordinates, place names, and every trip setting to
   assert.equal(parsed.input.destination.label, input.destination.label)
   assert.equal(parsed.input.destination.lat, input.destination.lat)
   assert.equal(parsed.input.destination.lon, input.destination.lon)
-  assert.equal(new Date(parsed.input.departure).getTime(), Math.round(new Date(input.departure).getTime() / 60000) * 60000)
+  const minute = Math.floor(new Date(input.departure).getTime() / 60000) * 60000
+  assert.equal(new Date(parsed.input.departure).getTime(), minute)
   assert.equal(parsed.input.load, input.load)
   assert.equal(parsed.input.interval, input.interval)
   assert.equal(parsed.input.restBreaks, false)

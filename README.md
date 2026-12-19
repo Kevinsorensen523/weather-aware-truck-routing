@@ -458,8 +458,8 @@ Expected:
     the trip should plan once, and the trip parameters should disappear from the
     address bar. Refresh to confirm the saved trip returns without another plan
     request. Edit a stop, replan, then refresh and confirm the edited trip stays.
-    If clipboard access is unavailable, **Copy this link** shows the
-    link in a selected, read-only field.
+    If clipboard access is unavailable, **Copy this link** shows the link in a
+    selected, read-only field.
 
 For keyboard navigation, select a route and open its checkpoint list. Each
 entry shows the arrival forecast, condition levels and risk drivers. Use

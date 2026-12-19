@@ -68,6 +68,8 @@ function stopLabel(place) {
   return placeLabel(place).replace(/, United States$/, '')
 }
 
+const COPIED_MS = 2000
+
 export default function Routes({ plan, input, selected, select, onPoint, edit, replan, onRoad, road }) {
   const [listing, setListing] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -94,7 +96,7 @@ export default function Routes({ plan, input, selected, select, onPoint, edit, r
             await navigator.clipboard.writeText(link)
             setCopyFallback('')
             setCopied(true)
-            copiedTimer.current = setTimeout(() => setCopied(false), 2000)
+            copiedTimer.current = setTimeout(() => setCopied(false), COPIED_MS)
           } catch {
             setCopied(false)
             setCopyFallback(link)
