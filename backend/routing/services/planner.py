@@ -10,7 +10,7 @@ from typing import Any, Optional, Sequence, TypeVar
 
 from django.conf import settings
 
-from routing.exceptions import TooManyCheckpoints
+from routing.exceptions import LocationNotFound, TooManyCheckpoints
 from routing.services import geocoding, osrm, weather
 from routing.services.geo_utils import (
     ALLOWED_SAMPLING_INTERVALS_MILES,
@@ -273,9 +273,21 @@ def _advisory(decision: RecommendationDecision, options: dict[int, osrm.RouteOpt
     return f"{_name(decision.recommended, options)} is recommended: {_reason(decision)}{suffix}"
 
 
+def _geocode_field(field: str, text: str) -> geocoding.Location:
+    """Geocode one request field; a miss names that field so the UI can highlight it."""
+    try:
+        return geocoding.geocode(text)
+    except LocationNotFound as exc:
+        raise LocationNotFound(
+            exc.message,
+            {**exc.details, field: [exc.message]},
+            log_context={**exc.log_context, "field": field},
+        ) from exc
+
+
 def plan_routes(request: PlanRequest) -> dict[str, Any]:
-    origin = geocoding.geocode(request.origin)
-    destination = geocoding.geocode(request.destination)
+    origin = _geocode_field("origin", request.origin)
+    destination = _geocode_field("destination", request.destination)
     options = osrm.fetch_routes(origin, destination)
     analyses = _analyze_routes(options, request)
 
