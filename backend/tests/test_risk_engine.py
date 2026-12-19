@@ -7,6 +7,8 @@ from routing.services.risk_engine import (
     RiskLevel,
     RouteRiskInput,
     aggregate_segment_miles,
+    average_risk,
+    explain_recommendation,
     apply_load_override,
     classify_checkpoint,
     classify_rain,
@@ -101,6 +103,9 @@ class TestLoadOverride:
             # 35-44 mph and load > 40,000 -> Severe
             (35, 40_001, S), (44.9, 60_000, S),
             (35, 40_000, H), (40, 20_000, H),
+            # Strict cutoffs: exactly at the limit is not "greater than"
+            (54.9, 30_000, S), (54.9, 30_000.5, N), (44.9, 40_000, H), (44.9, 40_000.5, S),
+            (45, 40_001, N), (44.9, 80_000, S),
             # Below 35 mph the load never changes the wind level
             (34.9, 80_000, M), (10, 80_000, L),
         ],
@@ -189,10 +194,20 @@ class TestRankRoutes:
         ranked = rank_routes([_route(0, 100, severe=5), _route(1, 200, high=300)])
         assert ranked[0].route_id == 1
 
-    def test_fewer_high_then_moderate_miles(self):
-        ranked = rank_routes([_route(0, 100, high=10), _route(1, 100, high=5, moderate=500)])
+    def test_fewer_high_miles_beats_lower_average(self):
+        # Route 0: 10 High mi but avg ~0.02; route 1: 5 High mi but avg 1.5.
+        ranked = rank_routes([_route(0, 100, high=10, low=1000), _route(1, 100, high=5, moderate=5)])
         assert ranked[0].route_id == 1
-        ranked = rank_routes([_route(0, 100, moderate=10), _route(1, 100, moderate=5)])
+
+    def test_average_risk_wins_when_moderate_miles_disagree(self):
+        # Route 0 has fewer Moderate miles (10) but avg 1.0; route 1 has 50 Moderate mi, avg 0.1.
+        ranked = rank_routes([_route(0, 100, moderate=10), _route(1, 100, moderate=50, low=450)])
+        assert [r.route_id for r in ranked] == [1, 0]
+        assert ranked[0].average_risk == pytest.approx(0.1)
+        assert ranked[1].average_risk == pytest.approx(1.0)
+
+    def test_average_risk_beats_shorter_duration(self):
+        ranked = rank_routes([_route(0, 100, moderate=10), _route(1, 900, low=10)])
         assert ranked[0].route_id == 1
 
     def test_equal_risk_falls_back_to_duration(self):
@@ -205,11 +220,30 @@ class TestRankRoutes:
         assert not any(r.is_recommended for r in ranked)
         assert ranked[0].route_id == 0
 
-    def test_unknown_miles_rank_above_high(self):
-        ranked = rank_routes([_route(0, 100, unknown=5), _route(1, 100, high=50)])
-        assert ranked[0].route_id == 1
-        ranked = rank_routes([_route(0, 100, unknown=5), _route(1, 100, severe=1)])
+    def test_duration_breaks_full_tie(self):
+        ranked = rank_routes([_route(0, 500, moderate=10, low=10), _route(1, 400, moderate=20, low=20)])
+        assert [r.route_id for r in ranked] == [1, 0]
+
+    def test_unknown_miles_are_not_a_tie_breaker(self):
+        # Route 0 is mostly unknown but its known miles are all Low (avg 0.0).
+        ranked = rank_routes([_route(0, 100, unknown=500, low=10), _route(1, 100, low=100, moderate=1)])
         assert ranked[0].route_id == 0
+        assert ranked[0].is_recommended
+
+    def test_entirely_unknown_route_is_never_recommended(self):
+        ranked = rank_routes([_route(0, 10, unknown=100), _route(1, 999, severe=50)])
+        assert [r.route_id for r in ranked] == [1, 0]
+        assert ranked[0].is_recommended
+        assert ranked[1].average_risk is None and not ranked[1].is_recommended
+        assert ranked[1].is_travelable  # no known No Travel miles
+
+    def test_only_unknown_routes_means_no_recommendation(self):
+        ranked = rank_routes([_route(0, 10, unknown=100)])
+        assert not ranked[0].is_recommended
+
+    def test_no_travel_is_ineligible_even_with_best_other_stats(self):
+        ranked = rank_routes([_route(0, 1, low=500, no_travel=0.5), _route(1, 999, severe=40, high=40)])
+        assert [r.route_id for r in ranked] == [1, 0]
 
     def test_max_risk_level(self):
         ranked = rank_routes([_route(0, 100, low=10, high=2)])
@@ -217,3 +251,45 @@ class TestRankRoutes:
 
     def test_empty(self):
         assert rank_routes([]) == ()
+
+
+class TestAverageRisk:
+    def test_distance_weighted(self):
+        assert average_risk({"Low": 30, "High": 10}) == pytest.approx(0.5)
+        assert average_risk({"Severe": 1, "No Travel": 1}) == pytest.approx(3.5)
+
+    def test_unknown_excluded_from_denominator(self):
+        assert average_risk({"Moderate": 10, "Unknown": 90}) == pytest.approx(1.0)
+
+    def test_null_when_no_known_miles(self):
+        assert average_risk({"Unknown": 10}) is None
+        assert average_risk({}) is None
+
+
+class TestExplainRecommendation:
+    @pytest.mark.parametrize(
+        "routes, criterion",
+        [
+            ([_route(0, 100, severe=1), _route(1, 100, high=9)], "severe_miles"),
+            ([_route(0, 100, high=2), _route(1, 100, high=1, moderate=9)], "high_miles"),
+            ([_route(0, 100, moderate=10), _route(1, 100, moderate=50, low=450)], "average_risk"),
+            ([_route(0, 300, low=10), _route(1, 200, low=10)], "travel_time"),
+            ([_route(0, 100, low=10), _route(1, 100, low=20)], "tie"),
+            ([_route(0, 100, low=10), _route(1, 1, no_travel=1)], "only_eligible"),
+        ],
+    )
+    def test_deciding_criterion(self, routes, criterion):
+        decision = explain_recommendation(rank_routes(routes))
+        assert decision.criterion == criterion
+
+    def test_runner_up_and_exclusions(self):
+        ranked = rank_routes([_route(0, 300, low=10), _route(1, 200, low=10), _route(2, 1, no_travel=3),
+                              _route(3, 1, unknown=5)])
+        decision = explain_recommendation(ranked)
+        assert decision.recommended.route_id == 1 and decision.runner_up.route_id == 0
+        assert [r.route_id for r in decision.excluded_no_travel] == [2]
+        assert [r.route_id for r in decision.excluded_unknown] == [3]
+
+    def test_no_recommendation(self):
+        decision = explain_recommendation(rank_routes([_route(0, 1, no_travel=1)]))
+        assert decision.recommended is None and decision.criterion is None

@@ -11,12 +11,19 @@ from typing import Any, Optional, Sequence, TypeVar
 from routing.services import geocoding, osrm, weather
 from routing.services.geo_utils import TimedCheckpoint, attach_etas, sample_checkpoints
 from routing.services.risk_engine import (
+    CRITERION_AVERAGE,
+    CRITERION_HIGH,
+    CRITERION_ONLY,
+    CRITERION_SEVERE,
+    CRITERION_TIME,
     CheckpointRisk,
     RankedRoute,
+    RecommendationDecision,
     RiskLevel,
     RouteRiskInput,
     aggregate_segment_miles,
     classify_checkpoint,
+    explain_recommendation,
     rank_routes,
 )
 
@@ -160,6 +167,7 @@ def _route_json(analysis: RouteAnalysis, ranked: RankedRoute, departure: datetim
         "duration_hours": round(option.duration_seconds / 3600, 2),
         "arrival_eta": iso(departure + timedelta(seconds=option.duration_seconds)),
         "max_risk_level": level_json(ranked.max_risk_level),
+        "average_risk": None if ranked.average_risk is None else round(ranked.average_risk, 3),
         "segment_miles": analysis.segment_miles,
         "geometry": [[round(lat, COORD_DECIMALS), round(lon, COORD_DECIMALS)] for lat, lon in option.coordinates],
         "checkpoints": [_checkpoint_json(i, r) for i, r in enumerate(analysis.checkpoints)],
@@ -167,24 +175,42 @@ def _route_json(analysis: RouteAnalysis, ranked: RankedRoute, departure: datetim
     }
 
 
-def _miles_at_or_above(segment_miles: dict[str, float], floor: RiskLevel) -> float:
-    return round(sum(segment_miles[lvl.label] for lvl in RiskLevel if lvl >= floor), 1)
+def _name(route: RankedRoute, options: dict[int, osrm.RouteOption]) -> str:
+    summary = options[route.route_id].summary
+    return route_label(route.route_id) + (f" via {summary}" if summary else "")
 
 
-def _advisory(routes: Sequence[dict[str, Any]]) -> str:
-    best = next((r for r in routes if r["is_recommended"]), None)
-    if best is None:
-        return (
-            "No Travel conditions affect every route for this departure time and load. "
-            "Delay departure or reduce the load before dispatching."
-        )
-    via = f" via {best['summary']}" if best["summary"] else ""
-    level = best["max_risk_level"]["label"] if best["max_risk_level"] else "Unknown"
-    risky = _miles_at_or_above(best["segment_miles"], RiskLevel.HIGH)
-    return (
-        f"{best['label']}{via} is recommended: highest risk {level}, "
-        f"{risky} mi at High risk or above."
-    )
+def _reason(decision: RecommendationDecision) -> str:
+    best, other = decision.recommended, decision.runner_up
+    if decision.criterion == CRITERION_ONLY:
+        return "it is the only eligible route."
+    other_label = route_label(other.route_id)
+    if decision.criterion == CRITERION_SEVERE:
+        return f"fewest Severe miles ({best.severe_miles:.1f} mi vs {other.severe_miles:.1f} mi on {other_label})."
+    if decision.criterion == CRITERION_HIGH:
+        return (f"ties on Severe miles; fewest High miles "
+                f"({best.high_miles:.1f} mi vs {other.high_miles:.1f} mi on {other_label}).")
+    if decision.criterion == CRITERION_AVERAGE:
+        return (f"ties on Severe and High miles; lowest average risk "
+                f"({best.average_risk:.2f} vs {other.average_risk:.2f} on {other_label}).")
+    if decision.criterion == CRITERION_TIME:
+        return (f"ties on Severe miles, High miles and average risk; shortest travel time "
+                f"({best.duration_seconds / 3600:.1f} h vs {other.duration_seconds / 3600:.1f} h on {other_label}).")
+    return f"ties with {other_label} on every criterion; listed first by route order."
+
+
+def _advisory(decision: RecommendationDecision, options: dict[int, osrm.RouteOption]) -> str:
+    excluded = [f"{route_label(r.route_id)} (No Travel miles)" for r in decision.excluded_no_travel]
+    excluded += [f"{route_label(r.route_id)} (no weather data)" for r in decision.excluded_unknown]
+    suffix = f" Not eligible: {', '.join(excluded)}." if excluded else ""
+    if decision.recommended is None:
+        if decision.excluded_no_travel:
+            return (
+                "No Travel conditions affect every route for this departure time and load. "
+                "Delay departure or reduce the load before dispatching."
+            )
+        return "Weather data is unavailable for every route, so no route can be recommended. Try again later."
+    return f"{_name(decision.recommended, options)} is recommended: {_reason(decision)}{suffix}"
 
 
 def plan_routes(request: PlanRequest) -> dict[str, Any]:
@@ -201,7 +227,8 @@ def plan_routes(request: PlanRequest) -> dict[str, Any]:
         ]
     )
     routes = [_route_json(analyses[r.route_id], r, request.departure_datetime) for r in ranked]
-    recommended = next((r["route_id"] for r in routes if r["is_recommended"]), None)
+    decision = explain_recommendation(ranked)
+    recommended = None if decision.recommended is None else decision.recommended.route_id
 
     return {
         "request": {
@@ -215,7 +242,7 @@ def plan_routes(request: PlanRequest) -> dict[str, Any]:
             "sampling_interval_miles": request.sampling_interval_miles,
         },
         "recommended_route_id": recommended,
-        "advisory": _advisory(routes),
+        "advisory": _advisory(decision, options={a.option.route_id: a.option for a in analyses.values()}),
         "risk_levels": [level_json(lvl) for lvl in RiskLevel],
         "routes": routes,
     }

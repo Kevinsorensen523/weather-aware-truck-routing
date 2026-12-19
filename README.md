@@ -93,7 +93,7 @@ tests/test_risk_engine.py .............................................. [ 62%]
 ................................                                         [ 83%]
 tests/test_services.py ............................                      [100%]
 
-============================= 154 passed in 0.3s ===============================
+============================= 185 passed in 0.5s ===============================
 ```
 
 Coverage:
@@ -108,10 +108,10 @@ The suite covers:
 
 | File | Proves |
 |---|---|
-| `test_risk_engine.py` | Every threshold and boundary for wind, rain and snow. The load override (including exactly 30,000 and 40,000 lb). Overall risk is the highest condition. Segment-mile aggregation. Ranking order. |
+| `test_risk_engine.py` | Every threshold and boundary for wind, rain and snow. Strict load cutoffs (30,000 vs 30,000.5 lb, 40,000 vs 40,000.5 lb). Overall risk is the highest condition. Segment-mile aggregation. Average risk. Each ranking criterion, including the case where average risk and Moderate miles disagree and the duration tie-break. Eligibility. The deciding criterion. |
 | `test_geo_utils.py` | Haversine distance (NYC→LA ≈ 2,445 mi). Checkpoints at 10, 25 and 50 mi, including origin and destination. Interpolation. ETA. |
-| `test_api.py` | Envelope and response shape. A heavy load in high wind gives No Travel and the other route is recommended. A light load in the same wind gives Severe. All routes blocked gives no recommendation. Heatmap covers 0–48 h. Validation errors. 404, 422, 502 and 504 mapping. Caching. Throttle key cannot be spoofed. |
-| `test_services.py` | Parsing for Nominatim, OSRM and Open-Meteo. Batching. Null handling. Timeout and connection errors. |
+| `test_api.py` | Envelope and response shape, including `average_risk` and the advisory reason. A heavy load in high wind gives No Travel and the other route is recommended. A light load in the same wind gives Severe. All routes blocked gives no recommendation. Heatmap covers 0–48 h. Validation errors. 404, 422, 502 and 504 mapping. Caching. Throttle key cannot be spoofed. |
+| `test_services.py` | Parsing for Nominatim, OSRM and Open-Meteo. Batching. Null handling. Timeout and connection errors. Every advisory sentence. |
 
 To run one group, for example: `pytest tests/test_risk_engine.py -k LoadOverride -v`.
 
@@ -151,9 +151,10 @@ answered from cache almost instantly. Values depend on the live forecast. This
 is the output from a real run on 2026-12-19:
 
 ```text
-advisory: "Route A is recommended: highest risk Low, 0.0 mi at High risk or above."
-Route A  rank 1  recommended  1004.35 mi  17.77 h  max Low   42 checkpoints
-Route B  rank 2               1113.34 mi  19.90 h  max Low   46 checkpoints
+advisory: "Route A is recommended: ties on Severe miles, High miles and average risk;
+           shortest travel time (17.8 h vs 19.9 h on Route B)."
+Route A  rank 1  recommended  1004.35 mi  17.77 h  max Low  avg 0.0  42 checkpoints
+Route B  rank 2               1113.34 mi  19.90 h  max Low  avg 0.0  46 checkpoints
 ```
 
 Abridged shape of the response:
@@ -172,7 +173,7 @@ Abridged shape of the response:
       "sampling_interval_miles": 25
     },
     "recommended_route_id": 0,
-    "advisory": "Route A is recommended: highest risk Low, 0.0 mi at High risk or above.",
+    "advisory": "Route A is recommended: ties on Severe miles, High miles and average risk; shortest travel time (17.8 h vs 19.9 h on Route B).",
     "risk_levels": [{"level": 0, "label": "Low"}, "...", {"level": 4, "label": "No Travel"}],
     "routes": [{
       "route_id": 0, "label": "Route A", "rank": 1,
@@ -181,6 +182,7 @@ Abridged shape of the response:
       "duration_seconds": 63968.4, "duration_hours": 17.77,
       "arrival_eta": "2026-12-19T22:46:28Z",
       "max_risk_level": {"level": 0, "label": "Low"},
+      "average_risk": 0.0,
       "segment_miles": {"Low": 1002.33, "Moderate": 0.0, "High": 0.0,
                         "Severe": 0.0, "No Travel": 0.0, "Unknown": 0.0},
       "geometry": [[41.87556, -87.62442], "..."],
@@ -291,6 +293,17 @@ Returns `{"success": true, "data": {"status": "ok"}, "error": null}`.
 | `load_weight_lb` | number | 0 – 80,000 |
 | `sampling_interval_miles` | int | `10`, `25` or `50` (default `25`) |
 
+Response fields per route include `average_risk`: the distance-weighted mean
+risk on the 0–4 scale, with Unknown miles excluded. It is `null` when no miles
+have known weather. `advisory` names the criterion that decided the
+recommendation and lists any routes that were not eligible.
+
+Example advisories:
+
+- `Route A via I 55 is recommended: fewest Severe miles (0.0 mi vs 25.0 mi on Route B).`
+- `Route B is recommended: ties on Severe and High miles; lowest average risk (0.10 vs 1.00 on Route A).`
+- `Route A is recommended: it is the only eligible route. Not eligible: Route B (No Travel miles).`
+
 Errors: 400 `validation_error` · 404 `not_found` · 405 `method_not_allowed` ·
 422 `location_not_found` / `no_route_found` · 429 `throttled` ·
 502 `upstream_unavailable` · 504 `upstream_timeout`.
@@ -325,18 +338,24 @@ missing, the risk is Unknown.
 worse of its two endpoint levels, a deliberately conservative choice. If both
 endpoints are unknown, the stretch counts as `Unknown`.
 
-**Route ranking** sorts routes in this order, comparing each key only when the
-earlier ones tie:
+**Average risk.** This is the sum of (level × miles) divided by the known
+miles, so Unknown miles are excluded from the denominator. It is `null` when
+no miles are known.
 
-1. Routes with any No Travel miles always rank last.
-2. Fewer No Travel miles.
-3. Fewer Severe miles.
-4. Fewer Unknown miles (missing weather could hide danger, so it ranks above High).
-5. Fewer High miles.
-6. Fewer Moderate miles.
-7. Shorter duration.
+**Eligibility.** A route can be recommended only if it has **zero No Travel
+miles** and **at least one mile with known weather**.
 
-Rank 1 is recommended only if it has zero No Travel miles.
+**Route ranking.** Eligible routes are compared in this exact order. Each
+criterion only breaks ties in the ones before it:
+
+1. Fewest Severe miles.
+2. Fewest High miles.
+3. Lowest average risk.
+4. Shortest travel time.
+
+Moderate and Unknown miles are not separate tie-breakers. Ineligible routes
+rank after all eligible ones: first routes with no known weather, then routes
+with No Travel miles. Rank 1 is recommended only when it is eligible.
 
 ---
 

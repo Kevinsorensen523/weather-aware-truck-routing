@@ -104,6 +104,11 @@ class TestPlanHappyPath:
         assert [r["route_id"] for r in data["routes"]] == [1, 0]
         assert data["recommended_route_id"] == 1
         assert all(r["max_risk_level"]["label"] == "Low" for r in data["routes"])
+        assert all(r["average_risk"] == 0.0 for r in data["routes"])
+        assert data["advisory"] == (
+            "Route B via I 74, I 55 is recommended: ties on Severe miles, High miles and average risk; "
+            "shortest travel time (4.4 h vs 5.0 h on Route A)."
+        )
 
     def test_heavy_load_in_high_wind_avoids_windy_route(self, client, mocked):
         register_happy_path(mocked, wind_fn=windy_west)
@@ -114,14 +119,28 @@ class TestPlanHappyPath:
         assert worst["max_risk_level"]["label"] == "No Travel"
         assert worst["segment_miles"]["No Travel"] > 0
         assert best["label"] == "Route A"
-        assert data["advisory"].startswith("Route A via I 55 is recommended")
+        assert data["advisory"] == (
+            "Route A via I 55 is recommended: it is the only eligible route. "
+            "Not eligible: Route B (No Travel miles)."
+        )
 
-    def test_light_load_same_wind_is_severe_not_no_travel(self, client, mocked):
+    @pytest.mark.parametrize("load, expected", [(30000, "Severe"), (30000.5, "No Travel"), (30001, "No Travel")])
+    def test_strict_load_cutoff_end_to_end(self, client, mocked, load, expected):
+        register_happy_path(mocked, wind_fn=windy_west)
+        data = client.post(PLAN_URL, payload(load_weight_lb=load), format="json").json()["data"]
+        west = next(r for r in data["routes"] if r["route_id"] == 1)
+        assert west["max_risk_level"]["label"] == expected
+        assert west["is_travelable"] is (expected != "No Travel")
+
+    def test_average_risk_and_reason_in_response(self, client, mocked):
         register_happy_path(mocked, wind_fn=windy_west)
         data = client.post(PLAN_URL, payload(load_weight_lb=30000), format="json").json()["data"]
-        west = next(r for r in data["routes"] if r["route_id"] == 1)
-        assert west["max_risk_level"]["label"] == "Severe"
-        assert west["is_travelable"] is True
+        east, west = sorted(data["routes"], key=lambda r: r["route_id"])
+        assert east["average_risk"] == 0.0
+        assert 0 < west["average_risk"] <= 4
+        assert data["recommended_route_id"] == 0
+        assert data["advisory"].startswith("Route A via I 55 is recommended: fewest Severe miles (0.0 mi vs ")
+        assert data["advisory"].endswith(" on Route B).")
 
     def test_all_routes_no_travel(self, client, mocked):
         register_happy_path(mocked, snow=3.5)

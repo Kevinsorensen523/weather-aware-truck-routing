@@ -165,3 +165,38 @@ class TestDownsample:
 
     def test_short_list_unchanged(self):
         assert downsample([1, 2, 3], 10) == [1, 2, 3]
+
+
+class TestAdvisory:
+    """Every advisory sentence names what decided the recommendation."""
+
+    @staticmethod
+    def _advisory(*routes):
+        from routing.services.osrm import RouteOption
+        from routing.services.planner import _advisory
+        from routing.services.risk_engine import RouteRiskInput, explain_recommendation, rank_routes
+
+        inputs = [RouteRiskInput(i, dur, miles) for i, (dur, miles) in enumerate(routes)]
+        options = {i: RouteOption(i, 1.0, dur, "", ((0, 0), (1, 1))) for i, (dur, _) in enumerate(routes)}
+        return _advisory(explain_recommendation(rank_routes(inputs)), options)
+
+    def test_high_miles(self):
+        text = self._advisory((100, {"High": 2.0}), (100, {"High": 1.0, "Moderate": 9.0}))
+        assert text == "Route B is recommended: ties on Severe miles; fewest High miles (1.0 mi vs 2.0 mi on Route A)."
+
+    def test_average_risk(self):
+        text = self._advisory((100, {"Moderate": 10.0}), (100, {"Moderate": 50.0, "Low": 450.0}))
+        assert text == ("Route B is recommended: ties on Severe and High miles; lowest average risk "
+                        "(0.10 vs 1.00 on Route A).")
+
+    def test_full_tie(self):
+        text = self._advisory((100, {"Low": 10.0}), (100, {"Low": 20.0}))
+        assert text == "Route A is recommended: ties with Route B on every criterion; listed first by route order."
+
+    def test_unknown_route_listed_as_not_eligible(self):
+        text = self._advisory((100, {"Low": 10.0}), (50, {"Unknown": 20.0}))
+        assert text == "Route A is recommended: it is the only eligible route. Not eligible: Route B (no weather data)."
+
+    def test_all_unknown(self):
+        text = self._advisory((100, {"Unknown": 10.0}))
+        assert text.startswith("Weather data is unavailable for every route")
