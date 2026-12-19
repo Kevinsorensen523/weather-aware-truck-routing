@@ -157,7 +157,7 @@ test('no stale recommendation on upstream error, empty results or No Travel', as
   await expect(page.locator('.card').getByText('Recommended', { exact: true })).toHaveCount(0)
 })
 
-test('insufficient distinct routes keeps inputs, focuses trip feedback and replans', async ({ page }) => {
+test('insufficient distinct routes keeps inputs, focuses trip feedback and replans from Edit trip', async ({ page }) => {
   const sent = []
   await page.route(planUrl, route => {
     sent.push(route.request().postDataJSON())
@@ -181,6 +181,12 @@ test('insufficient distinct routes keeps inputs, focuses trip feedback and repla
   await expect(destination).toHaveValue(destinationValue)
   await expect(origin).toHaveAttribute('aria-invalid', 'false')
   await expect(page.locator('.card')).toHaveCount(0)
+  await button(page, 'Close planner').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByText('Three distinct routes could not be found. Try a different origin or destination. Found 1 of 3.', { exact: true })).toBeVisible()
+  await button(page, 'Edit trip').click()
+  await expect(origin).toHaveValue(originValue)
+  await expect(destination).toHaveValue(destinationValue)
   await button(page, 'Compare routes').click()
   await expect(page.locator('.card')).toHaveCount(3)
   expect(sent).toHaveLength(2)
