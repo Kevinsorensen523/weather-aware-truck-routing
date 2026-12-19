@@ -743,6 +743,7 @@ deploy, even without a bump.
 
 | Version | Release PR | Highlights |
 |---|---|---|
+| 1.6.0 | #52, #53, #55, #57, #58, #59 | Rules check proves each brief rule; share-trip links; truck restrictions via openrouteservice HGV (when a key is set); wider three-route search (15 of 18 test trips) |
 | 1.5.0 | #49, #50, #51 | Require three distinct routes (422 when fewer exist); keep trips after refresh; slower truck playback with speeds up to 8× |
 | 1.4.0 | #44-#47 | Route weather comparison, upcoming hazard alerts while following, and HTTPS app domain |
 | 1.3.2 | #42 | Location fields offer recent places and popular truck hubs before typing |
