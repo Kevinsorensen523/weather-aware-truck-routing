@@ -72,3 +72,36 @@ test('location fields offer popular hubs and recent places before typing', async
   await destination.press('Enter')
   await expect(destination).toHaveValue('Cheyenne, Wyoming, United States')
 })
+
+test("the version badge opens what's new and clears its dot", async ({ page }) => {
+  await page.route('**/api/health/', route => route.fulfill({
+    json: { success: true, data: { status: 'ok', version: '1.6.2', commit: 'abc1234' }, error: null },
+  }))
+  await page.goto('/')
+  const badge = page.getByRole('button', { name: /What's new, v1\.6\.2 · abc1234, new update/ })
+  await badge.click()
+  const dialog = page.getByRole('dialog', { name: "What's new" })
+  await expect(dialog).toContainText('Latest: US time zones, clickable heatmap and "When to avoid"')
+  const latest = dialog.locator('details').first()
+  await expect(latest).toContainText('running now')
+  await expect(latest.getByText(/lists the stretches and hours/)).toBeVisible()
+  await expect(dialog).not.toContainText('v1.7.0')
+  // Older releases show one summary line; their details open on click.
+  const older = dialog.locator('details', { hasText: 'v1.6.0' })
+  await expect(older.getByText('Copy a link to share a trip.')).toBeHidden()
+  await older.getByText('Rules check, share links and a wider route search').click()
+  await expect(older.getByText('Copy a link to share a trip.')).toBeVisible()
+  await dialog.getByRole('button', { name: "Close what's new" }).click()
+  await expect(page.getByRole('button', { name: "What's new, v1.6.2 · abc1234" })).toBeVisible()
+})
+
+test("on 1.7.0 the latest update is the rest and wait release", async ({ page }) => {
+  await page.route('**/api/health/', route => route.fulfill({
+    json: { success: true, data: { status: 'ok', version: '1.7.0', commit: 'def5678' }, error: null },
+  }))
+  await page.goto('/')
+  await page.getByRole('button', { name: /What's new, v1\.7\.0/ }).click()
+  const dialog = page.getByRole('dialog', { name: "What's new" })
+  await expect(dialog).toContainText('Latest: Wait-or-detour warning, chosen rest stops and a trip schedule')
+  await expect(dialog.locator('details').first()).toContainText('Choose where to take a 10-h rest')
+})
