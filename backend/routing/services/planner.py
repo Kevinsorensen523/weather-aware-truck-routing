@@ -8,13 +8,14 @@ import math
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
+from functools import partial
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional, Sequence, TypeVar
 
 from django.conf import settings
 
 from routing.exceptions import LocationNotFound, TooManyCheckpoints
-from routing.services import alerts, departures, geocoding, osrm, route_search, weather
+from routing.services import alerts, departures, geocoding, osrm, route_search, wait_advice, weather
 from routing.services.geo_utils import (
     ALLOWED_SAMPLING_INTERVALS_MILES,
     TimedCheckpoint,
@@ -55,6 +56,17 @@ T = TypeVar("T")
 
 
 @dataclass(frozen=True)
+class RestPlan:
+    """10-hour rests the driver chose on one route (miles from the origin)."""
+
+    route_id: int
+    rest_miles: tuple[float, ...]
+
+    def miles_for(self, route_id: int) -> tuple[float, ...]:
+        return self.rest_miles if route_id == self.route_id else ()
+
+
+@dataclass(frozen=True)
 class PlanRequest:
     origin: str
     destination: str
@@ -62,6 +74,13 @@ class PlanRequest:
     load_weight_lb: float
     sampling_interval_miles: int
     rest_breaks: bool = True
+    rest_plan: Optional[RestPlan] = None
+
+    @classmethod
+    def from_validated(cls, data: dict[str, Any]) -> "PlanRequest":
+        plan = data.get("rest_plan")
+        rest_plan = None if plan is None else RestPlan(int(plan["route_id"]), tuple(plan["rest_miles"]))
+        return cls(**{**data, "rest_plan": rest_plan})
 
 
 @dataclass(frozen=True)
@@ -183,6 +202,7 @@ def _sample_route(option: osrm.RouteOption, request: PlanRequest) -> SampledRout
         segments_from_steps(option.step_times, total, option.duration_seconds),
         max_speed_mph=settings.ROUTING_SERVICES["TRUCK_MAX_SPEED_MPH"],
         rest_breaks=request.rest_breaks,
+        planned_rest_miles=() if request.rest_plan is None else request.rest_plan.miles_for(option.route_id),
     )
     timed = tuple(
         TimedCheckpoint(
@@ -358,6 +378,7 @@ def _rest_stops_json(sampled: SampledRoute, departure: datetime) -> list[dict[st
             "starts": iso(starts),
             "ends": iso(starts + timedelta(seconds=stop.duration_seconds)),
             "duration_hours": round(stop.duration_seconds / SECONDS_PER_HOUR, 2),
+            "planned": stop.planned,
         })
     return stops
 
@@ -372,7 +393,8 @@ def _alert_json(item: alerts.RouteAlert) -> dict[str, Any]:
 
 
 def _route_json(
-    analysis: RouteAnalysis, ranked: RankedRoute, departure: datetime, route_alerts: Sequence[alerts.RouteAlert]
+    analysis: RouteAnalysis, ranked: RankedRoute, departure: datetime, route_alerts: Sequence[alerts.RouteAlert],
+    durations: Sequence[float],
 ) -> dict[str, Any]:
     option, sampled = analysis.option, analysis.sampled
     timeline = sampled.timeline
@@ -389,6 +411,11 @@ def _route_json(
         "duration_hours": round(timeline.total_seconds / SECONDS_PER_HOUR, 2),
         "driving_hours": round(timeline.driving_seconds / SECONDS_PER_HOUR, 2),
         "osrm_duration_hours": round(option.duration_seconds / SECONDS_PER_HOUR, 2),
+        # Against the fastest of the three routes (rest stops included).
+        "extra_hours_vs_fastest": round(
+            wait_advice.extra_seconds(timeline.total_seconds, durations) / SECONDS_PER_HOUR, 2
+        ),
+        "is_long_detour": wait_advice.is_long_detour(timeline.total_seconds, durations),
         "arrival_eta": iso(departure + timedelta(seconds=timeline.total_seconds)),
         "max_risk_level": level_json(ranked.max_risk_level),
         "average_risk": None if ranked.average_risk is None else round(ranked.average_risk, 3),
@@ -470,9 +497,33 @@ def _departure_json(
             "severe_miles": round(o.best.severe_miles, 1),
             "high_miles": round(o.best.high_miles, 1),
             "no_travel_miles": round(o.no_travel_miles, 1),
+            "arrival_eta": iso(departure + timedelta(hours=o.offset_hours, seconds=o.best.duration_seconds)),
         }
         for o in options
     ]
+
+
+def _wait_json(option: Optional[wait_advice.WaitOption], departure: datetime) -> Optional[dict[str, Any]]:
+    if option is None:
+        return None
+    route = option.route
+    return {
+        "route_id": route.route_id,
+        "label": route_label(route.route_id),
+        "wait_hours": option.wait_hours,
+        "departure_datetime": iso(departure + timedelta(hours=option.wait_hours)),
+        "arrival_eta": iso(departure + timedelta(seconds=option.arrival_seconds)),
+        "saves_hours": round(option.saved_seconds / SECONDS_PER_HOUR, 2),
+        "max_risk_level": level_json(route.max_risk_level),
+        "average_risk": None if route.average_risk is None else round(route.average_risk, 3),
+        "severe_miles": round(route.severe_miles, 1),
+        "high_miles": round(route.high_miles, 1),
+        "message": wait_advice.wait_message(option, route_label),
+    }
+
+
+def _rest_plan_json(plan: Optional[RestPlan]) -> Optional[dict[str, Any]]:
+    return None if plan is None else {"route_id": plan.route_id, "rest_miles": list(plan.rest_miles)}
 
 
 def _plan_weather_and_alerts(
@@ -497,11 +548,14 @@ def plan_routes(request: PlanRequest) -> dict[str, Any]:
 
     ordered = list(analyses.values())
     ranked = rank_routes(_risk_inputs(ordered, request))
+    durations = [a.sampled.timeline.total_seconds for a in ordered]
     routes = [
-        _route_json(analyses[r.route_id], r, request.departure_datetime, alerts_by_route[r.route_id])
+        _route_json(analyses[r.route_id], r, request.departure_datetime, alerts_by_route[r.route_id], durations)
         for r in ranked
     ]
-    departure_options = departures.evaluate_departures(lambda hours: _risk_inputs(ordered, request, hours))
+    risk_inputs_at = partial(_risk_inputs, ordered, request)
+    departure_options = departures.evaluate_departures(risk_inputs_at)
+    wait_option = wait_advice.find_wait_option(ranked, risk_inputs_at)
     decision = explain_recommendation(ranked)
     recommended = None if decision.recommended is None else decision.recommended.route_id
 
@@ -516,12 +570,15 @@ def plan_routes(request: PlanRequest) -> dict[str, Any]:
             "load_weight_lb": request.load_weight_lb,
             "sampling_interval_miles": request.sampling_interval_miles,
             "rest_breaks": request.rest_breaks,
+            "rest_plan": _rest_plan_json(request.rest_plan),
         },
         "recommended_route_id": recommended,
         "advisory": _advisory(decision, options={a.option.route_id: a.option for a in analyses.values()}),
         "risk_levels": [level_json(lvl) for lvl in RiskLevel],
         "departure_options": _departure_json(departure_options, request.departure_datetime),
         "departure_advice": departures.departure_advice(departure_options, route_label),
+        # Shown next to the recommendation; it never changes it.
+        "wait_option": _wait_json(wait_option, request.departure_datetime),
         "alerts_status": alerts_result.status,
         "timing_model": {
             "truck_max_speed_mph": settings.ROUTING_SERVICES["TRUCK_MAX_SPEED_MPH"],
