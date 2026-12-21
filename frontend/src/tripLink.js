@@ -1,9 +1,13 @@
 import { localTime } from './planning.js'
 import { instant } from './timeZone.js'
+import { MAX_RESTS } from './schedule.js'
 
 export const tripLinkKeys = Object.freeze([
   'origin', 'origin_label', 'destination', 'destination_label', 'departure', 'load', 'interval', 'rest_breaks',
+  'rest_route', 'rest_at',
 ])
+const ROUTE_IDS = /^[0-2]$/
+const MILE = /^\d+(?:\.\d+)?$/
 const MINUTE_MS = 60000
 
 function linkPlaceValue(place) {
@@ -25,6 +29,8 @@ export function buildTripLink(input, baseUrl) {
     destination: linkPlaceValue(input.destination), destination_label: linkPlaceLabel(input.destination),
     departure: instant(input.departure).toISOString(), load: String(input.load), interval: String(input.interval),
     rest_breaks: String(input.restBreaks ?? true),
+    rest_route: input.restPlan?.miles?.length ? String(input.restPlan.routeId) : null,
+    rest_at: input.restPlan?.miles?.length ? input.restPlan.miles.join(',') : null,
   }
   for (const key of tripLinkKeys) if (values[key] !== null) url.searchParams.set(key, values[key])
   return url.toString()
@@ -56,6 +62,14 @@ function validUtcIso(value) {
 function localDateTime(date) {
   const minute = Math.floor(date.getTime() / MINUTE_MS) * MINUTE_MS
   return localTime(new Date(minute))
+}
+
+// Chosen rests are optional: a missing or broken pair is dropped, never an error.
+function sharedRestPlan(params) {
+  const route = params.get('rest_route') ?? ''
+  const miles = (params.get('rest_at') ?? '').split(',')
+  if (!ROUTE_IDS.test(route) || !miles.every(mile => MILE.test(mile)) || miles.length > MAX_RESTS) return null
+  return { routeId: Number(route), miles: miles.map(Number) }
 }
 
 export function withoutTripLink(href) {
@@ -103,6 +117,8 @@ export function parseTripLink(source, now = new Date()) {
   const restBreaks = params.get('rest_breaks')
   if (restBreaks !== 'true' && restBreaks !== 'false') errors.restBreaks = 'Rest breaks: Choose whether to include driver rest breaks.'
   else input.restBreaks = restBreaks === 'true'
+
+  input.restPlan = sharedRestPlan(params)
 
   return { input, errors, hasTripLink }
 }

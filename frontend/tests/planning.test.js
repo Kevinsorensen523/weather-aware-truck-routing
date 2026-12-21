@@ -120,3 +120,11 @@ test('version label shows the release and short commit', () => {
   assert.equal(versionLabel({ version: '1.2.0', commit: 'unknown' }), 'v1.2.0')
   assert.equal(versionLabel(null), '')
 })
+
+test('chosen rests go to the API only when there are some', async t => {
+  const request = t.mock.method(globalThis, 'fetch', async () => Response.json({ success: true, data: { routes: [] } }))
+  await planTrip({ ...sampleTrip().input, restPlan: { routeId: 1, miles: [120.5] } })
+  await planTrip({ ...sampleTrip().input, restPlan: null })
+  assert.deepEqual(JSON.parse(request.mock.calls[0].arguments[1].body).rest_plan, { route_id: 1, rest_miles: [120.5] })
+  assert.equal('rest_plan' in JSON.parse(request.mock.calls[1].arguments[1].body), false)
+})

@@ -54,8 +54,8 @@ const firstTrip = () => loadTrip() ?? welcome()
 function Welcome({ plan, sample }) {
   return <section className="empty welcome" aria-labelledby="welcome-title">
     <h2 id="welcome-title">Plan a weather-aware truck trip</h2>
-    <p>Enter an origin, a destination, a departure time and the load. Skyhaul compares up to three
-      routes using the live forecast at the hour the truck reaches each point.</p>
+    <p>Enter an origin, a destination, a departure time and the load. Skyhaul compares three
+      distinct routes using the live forecast at the hour the truck reaches each point.</p>
     <button className="primary" onClick={plan}><Plus size={16} />Plan a trip</button>
     <button onClick={sample}><FlaskConical size={16} />View sample trip</button>
     <small>The sample uses illustrative weather, not a live forecast.</small>
@@ -133,10 +133,11 @@ function App() {
     if (center && matchMedia('(max-width: 760px)').matches) window.scrollTo({ top: 0 })
   }, [])
 
-  function show(next) {
+  // `keep` reselects that route when the new plan still has it (e.g. after choosing a rest on it).
+  function show(next, keep = null) {
     setTrip(next)
     setPlanId(id => id + 1)
-    select(next.plan.routes[0]?.route_id)
+    select(next.plan.routes.find(route => route.route_id === keep)?.route_id ?? next.plan.routes[0]?.route_id)
     setExpanded(true)
   }
 
@@ -157,7 +158,7 @@ function App() {
     close()
   }
 
-  async function submit(values) {
+  async function submit(values, keep = null) {
     const controller = new AbortController()
     request.current = controller
     const timeout = setTimeout(() => controller.abort('timeout'), 90000)
@@ -168,7 +169,7 @@ function App() {
     show({ input: values, plan: empty })
     try {
       const result = await planTrip(values, controller.signal)
-      if (!controller.signal.aborted) show({ input: values, plan: result })
+      if (!controller.signal.aborted) show({ input: values, plan: result }, keep)
     } catch (failure) {
       if (request.current !== controller) return
       if (controller.signal.aborted && controller.signal.reason !== 'timeout') return
@@ -225,7 +226,8 @@ function App() {
           {plan.sample && <SampleNotice plan={() => edit(true)} />}
           {plan.welcome ? <Welcome plan={() => edit(true)} sample={loadSample} />
           : plan.routes.length > 0 ? <Routes key={planId} {...{ plan, input, selected, select, road }}
-            onRoad={setRoad} replan={plan.sample ? null : departure => submit({ ...input, departure })}
+            onRoad={setRoad} replan={plan.sample ? null : departure => submit({ ...input, departure }, selected)}
+            replanRests={plan.sample ? null : restPlan => submit({ ...input, restPlan }, restPlan?.routeId ?? selected)}
             onPoint={(route, point) => openPoint(route, point, true)} edit={() => edit(false)} />
             : <section className="empty" role="status">
               <h2>{busy ? 'Planning your trip…' : retry ? 'Service temporarily unavailable'
@@ -252,7 +254,7 @@ function App() {
       </aside>
       <TripMap routes={plan.routes} {...{ selected, select, names, focus, close, planId, zone }} highlight={road} onPoint={openPoint} />
     </main>
-    {draft && <TripForm initial={draft} error={error} onClose={() => setDraft(null)} onSubmit={submit} zone={zone} onZone={changeZone} />}
+    {draft && <TripForm initial={draft} error={error} onClose={() => setDraft(null)} onSubmit={values => submit({ ...values, restPlan: null })} zone={zone} onZone={changeZone} />}
   </div>
 }
 

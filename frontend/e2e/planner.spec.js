@@ -307,10 +307,11 @@ test('route details show departure options, roads, rest stops and alerts', async
   await expect(departures).toContainText('already the safest')
   await expect(departures.getByRole('listitem')).toHaveCount(5)
 
-  const timing = page.getByRole('region', { name: 'Route A timing' })
+  const timing = page.getByRole('region', { name: 'Route A schedule' })
   await expect(timing).toContainText('driving + 0h 30m in 1 stop')
-  await timing.getByText('Timing', { exact: true }).click()
-  await expect(page.getByText('30-min break at mile 468 (I-70)')).toBeVisible()
+  await timing.getByText('Schedule', { exact: true }).click()
+  await expect(timing.getByRole('listitem').filter({ hasText: '30-min break at mile 468 (I-70)' })).toContainText('drive again')
+  await expect(timing).toContainText('Arrive')
   const roads = page.getByRole('region', { name: 'Roads on Route A' })
   await expect(roads).toContainText('I-70')
   await roads.getByText('Roads', { exact: true }).click()
@@ -471,4 +472,49 @@ test('Copy link shows the link to copy by hand when the clipboard is unavailable
 test('the departure picker asks for minutes, not seconds', async ({ page }) => {
   await button(page, 'Edit trip').click()
   await expect(page.locator('input[type=datetime-local]')).not.toHaveAttribute('step', '0.001')
+})
+
+test('a wait warning sits under the recommendation and a chosen rest re-plans the trip', async ({ page }) => {
+  const sent = []
+  const first = sample()
+  const best = first.routes.find(route => route.is_recommended)
+  const other = first.routes.find(route => !route.is_recommended)
+  const wait = {
+    route_id: other.route_id, label: other.label, wait_hours: 3, saves_hours: 4.5,
+    departure_datetime: '2026-12-21T21:00:00Z', arrival_eta: '2026-12-22T04:00:00Z',
+    max_risk_level: { level: 1, label: 'Moderate' }, severe_miles: 0, high_miles: 0, average_risk: 0.1,
+    message: 'unused by the UI',
+  }
+  const mile = best.checkpoints[2].mile
+  const rested = {
+    ...first,
+    routes: first.routes.map(route => route.route_id !== best.route_id ? route : {
+      ...route,
+      rest_stops: [{ kind: 'rest', mile, lat: 0, lon: 0, road: 'I-70', planned: true,
+        starts: route.checkpoints[2].eta, ends: new Date(Date.parse(route.checkpoints[2].eta) + 36e6).toISOString(),
+        duration_hours: 10 }],
+    }),
+  }
+  await page.route(planUrl, async route => {
+    sent.push(route.request().postDataJSON())
+    const data = sent.length === 1 ? { ...first, wait_option: wait } : rested
+    await route.fulfill({ json: { success: true, data, error: null } })
+  })
+  await button(page, 'Edit trip').click()
+  await page.getByRole('button', { name: /Compare routes/ }).click()
+
+  const warning = page.getByRole('note').filter({ hasText: 'could get you there sooner' })
+  await expect(warning).toContainText(other.label + ' could get you there sooner.')
+  await expect(warning).toContainText('Wait about 3 h')
+  await expect(warning.getByRole('button', { name: 'Plan leaving +3 h' })).toBeVisible()
+
+  const schedule = page.getByRole('region', { name: best.label + ' schedule' })
+  await schedule.getByText('Schedule', { exact: true }).click()
+  await schedule.getByRole('combobox', { name: 'Choose where to rest 10 h' }).selectOption(String(mile))
+  await schedule.getByRole('button', { name: 'Rest here' }).click()
+  await expect.poll(() => sent[1]?.rest_plan).toEqual({ route_id: best.route_id, rest_miles: [mile] })
+  const replanned = page.getByRole('region', { name: best.label + ' schedule' })
+  await expect(replanned).toContainText('your choice')
+  await expect(replanned.getByRole('button', { name: 'Remove the rest at mile ' + Math.round(mile) })).toBeVisible()
+  await expect(page.getByText('· 1 chosen')).toBeVisible()
 })

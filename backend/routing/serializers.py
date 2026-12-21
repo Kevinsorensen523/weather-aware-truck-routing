@@ -45,6 +45,20 @@ class PlaceSuggestQuerySerializer(serializers.Serializer):
     limit = serializers.IntegerField(min_value=1, max_value=MAX_SUGGEST_LIMIT, default=DEFAULT_SUGGEST_LIMIT)
 
 
+MAX_ROUTE_ID = 2  # routes are numbered 0-2
+MAX_CHOSEN_RESTS = 4
+
+
+class RestPlanSerializer(serializers.Serializer):
+    """10-hour rests the driver chooses on one route, by mile from the origin."""
+
+    route_id = serializers.IntegerField(min_value=0, max_value=MAX_ROUTE_ID)
+    rest_miles = serializers.ListField(
+        child=serializers.FloatField(min_value=0, max_value=10_000),
+        min_length=1, max_length=MAX_CHOSEN_RESTS,
+    )
+
+
 class RoutePlanRequestSerializer(serializers.Serializer):
     origin = serializers.CharField(max_length=MAX_LOCATION_LENGTH, trim_whitespace=True)
     destination = serializers.CharField(max_length=MAX_LOCATION_LENGTH, trim_whitespace=True)
@@ -55,6 +69,7 @@ class RoutePlanRequestSerializer(serializers.Serializer):
     )
     # Add FMCSA Hours-of-Service stops (30-min break, 10-h rest) to the ETAs.
     rest_breaks = serializers.BooleanField(default=True)
+    rest_plan = RestPlanSerializer(required=False, allow_null=True, default=None)
 
     def validate_departure_datetime(self, value: datetime) -> datetime:
         aware = value if dj_timezone.is_aware(value) else value.replace(tzinfo=timezone.utc)

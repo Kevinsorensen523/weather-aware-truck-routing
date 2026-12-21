@@ -10,6 +10,10 @@ The ETA at a mile is built from three pieces:
    a 30-minute break after 8 hours of driving, and a 10-hour off-duty rest after
    11 hours of driving (which also resets the 8-hour break clock). The 14-hour
    on-duty window and the 60/70-hour weekly limits are not modeled.
+4. **Driver-chosen rests (optional).** The driver may take a 10-hour rest at
+   chosen miles, for example at a known truck stop or to let a storm pass. A
+   chosen rest resets the same clocks; automatic stops still come first when a
+   limit is reached before the chosen mile.
 
 The timeline maps mile -> elapsed seconds since departure. During a stop the
 mile stays the same while time advances; a checkpoint exactly at a stop gets
@@ -47,6 +51,7 @@ class RestStop:
     mile: float
     starts_after_seconds: float  # elapsed since departure when the stop begins
     duration_seconds: float
+    planned: bool = False  # chosen by the driver rather than forced by the HOS limits
 
 
 @dataclass(frozen=True)
@@ -134,18 +139,46 @@ class _Clock:
     since_rest: float = 0.0
 
 
+def _rest(clock: _Clock, planned: bool) -> RestStop:
+    stop = RestStop(STOP_REST, clock.mile, clock.elapsed, REST_SECONDS, planned)
+    clock.since_rest = clock.since_break = 0.0
+    return stop
+
+
+def _add_stop(clock: _Clock, stop: RestStop, stops: list[RestStop], knots: list[tuple[float, float, float]]) -> None:
+    stops.append(stop)
+    clock.elapsed += stop.duration_seconds
+    knots.append((clock.mile, clock.elapsed, clock.driving))
+
+
 def _take_stop(clock: _Clock, stops: list[RestStop], knots: list[tuple[float, float, float]]) -> None:
     if clock.since_rest >= REST_AFTER_DRIVING_SECONDS - _EPSILON:
-        stop = RestStop(STOP_REST, clock.mile, clock.elapsed, REST_SECONDS)
-        clock.since_rest = clock.since_break = 0.0
+        stop = _rest(clock, planned=False)
     elif clock.since_break >= BREAK_AFTER_DRIVING_SECONDS - _EPSILON:
         stop = RestStop(STOP_BREAK, clock.mile, clock.elapsed, BREAK_SECONDS)
         clock.since_break = 0.0
     else:
         return
-    stops.append(stop)
-    clock.elapsed += stop.duration_seconds
-    knots.append((clock.mile, clock.elapsed, clock.driving))
+    _add_stop(clock, stop, stops, knots)
+
+
+def _usable_rest_miles(planned: Sequence[float], start: float, end: float) -> list[float]:
+    """Chosen rest miles strictly inside the route, in driving order, without duplicates."""
+    return sorted({m for m in planned if start + _EPSILON < m < end - _EPSILON})
+
+
+def _step_seconds(clock: _Clock, remaining: float, rate: float, rest_breaks: bool, next_rest: float) -> float:
+    """Drive until the segment ends, an HOS limit is reached or the next chosen rest mile."""
+    step = remaining
+    if rest_breaks:
+        step = min(
+            step,
+            BREAK_AFTER_DRIVING_SECONDS - clock.since_break,
+            REST_AFTER_DRIVING_SECONDS - clock.since_rest,
+        )
+    if rate > 0 and next_rest < float("inf"):
+        step = min(step, max(next_rest - clock.mile, 0.0) / rate)
+    return step
 
 
 def build_timeline(
@@ -153,6 +186,7 @@ def build_timeline(
     *,
     max_speed_mph: float = DEFAULT_MAX_SPEED_MPH,
     rest_breaks: bool = True,
+    planned_rest_miles: Sequence[float] = (),
 ) -> Timeline:
     if not segments:
         return Timeline(knots=((0.0, 0.0, 0.0),), stops=(), speeds=())
@@ -161,6 +195,7 @@ def build_timeline(
     knots = [(clock.mile, 0.0, 0.0)]
     stops: list[RestStop] = []
     speeds = []
+    pending = _usable_rest_miles(planned_rest_miles, clock.mile, total_miles)
 
     for segment in segments:
         seconds = _truck_seconds(segment, max_speed_mph)
@@ -171,13 +206,7 @@ def build_timeline(
         rate = miles / seconds  # miles per second
         remaining = seconds
         while remaining > _EPSILON:
-            step = remaining
-            if rest_breaks:
-                step = min(
-                    remaining,
-                    BREAK_AFTER_DRIVING_SECONDS - clock.since_break,
-                    REST_AFTER_DRIVING_SECONDS - clock.since_rest,
-                )
+            step = _step_seconds(clock, remaining, rate, rest_breaks, pending[0] if pending else float("inf"))
             remaining -= step
             clock.mile = segment.to_mile if remaining <= _EPSILON else clock.mile + rate * step
             clock.elapsed += step
@@ -185,6 +214,12 @@ def build_timeline(
             clock.since_break += step
             clock.since_rest += step
             knots.append((clock.mile, clock.elapsed, clock.driving))
-            if rest_breaks and clock.mile < total_miles - _EPSILON:
+            if clock.mile >= total_miles - _EPSILON:
+                continue
+            if pending and clock.mile >= pending[0] - _EPSILON:
+                # A chosen rest restarts both clocks, so it also covers a stop due here.
+                pending.pop(0)
+                _add_stop(clock, _rest(clock, planned=True), stops, knots)
+            elif rest_breaks:
                 _take_stop(clock, stops, knots)
     return Timeline(knots=tuple(knots), stops=tuple(stops), speeds=tuple(speeds))

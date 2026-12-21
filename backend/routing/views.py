@@ -37,7 +37,7 @@ class RoutePlanView(APIView):
     def post(self, request: Request) -> Response:
         serializer = RoutePlanRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        return success(plan_routes(PlanRequest(**serializer.validated_data)))
+        return success(plan_routes(PlanRequest.from_validated(serializer.validated_data)))
 
 
 class PlaceSuggestView(APIView):

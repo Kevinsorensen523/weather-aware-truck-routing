@@ -19,15 +19,33 @@ POST /api/routes/plan/
   │                duration, roads grouped by route number, e.g. I-70 mi 5–601)
   ├─ geo_utils.py  checkpoint every 10/25/50 mi along the road geometry
   ├─ trip_timeline.py  ETA at each mile: per-road speed, 65 mph truck cap,
-  │                    FMCSA rest stops (30 min after 8 h, 10 h after 11 h driving)
+  │                    FMCSA rest stops (30 min after 8 h, 10 h after 11 h driving),
+  │                    plus any 10-h rests the driver chose (`rest_plan`)
   ├─ weather.py    Open-Meteo hourly forecast at each checkpoint's ETA
   │                + a corridor forecast for the heatmap (0–48 h, longer for long trips, max 120 h)
   ├─ alerts.py     active NWS alerts along each route (fetched in parallel; supplementary)
   ├─ risk_engine.py  wind/rain/snow → risk level, load override,
   │                  miles per risk level, route ranking
   ├─ departures.py  re-ranks the routes for departures +3/+6/+12/+24 h (no extra calls)
+  ├─ wait_advice.py  wait or detour? flags a shorter route that, after waiting 1–24 h,
+  │                  arrives ≥1 h sooner with no more risk (never changes the ranking)
   └─ planner.py    assembles the JSON response (views.py only validates and delegates)
 ```
+
+### External services
+
+All are free public services; none needs an API key.
+
+| Service | Used for | Where | Cache |
+|---|---|---|---|
+| [OSRM](https://router.project-osrm.org) demo server | Route alternatives and via-point routes, with per-step distance, duration and road names | `osrm.py`, `route_search.py` | 15 min |
+| [Open-Meteo](https://open-meteo.com) forecast API | Hourly wind, gusts, rain, showers and snowfall at each checkpoint and for the heatmap | `weather.py` | 30 min |
+| [Nominatim](https://nominatim.openstreetmap.org) (OpenStreetMap) | Typed place names to coordinates | `geocoding.py` | 24 h |
+| [Photon](https://photon.komoot.io) (Komoot) | US place suggestions while typing | `places.py` | 24 h |
+| [NWS API](https://api.weather.gov) | Active official weather alerts along each route (shown, not ranked) | `alerts.py` | 10 min |
+| [OpenStreetMap tiles](https://tile.openstreetmap.org) | Map background in the browser | `TripMap.jsx` | browser |
+
+Every base URL can be changed through an environment variable (see Setup).
 
 | Path | Purpose |
 |---|---|
@@ -288,7 +306,8 @@ Abridged shape of the response:
       "departure_datetime": "2026-12-19T06:00:00Z",
       "load_weight_lb": 42000.0,
       "sampling_interval_miles": 25,
-      "rest_breaks": true
+      "rest_breaks": true,
+      "rest_plan": null
     },
     "recommended_route_id": 0,
     "advisory": "Route A is recommended: ties on Severe miles, High miles and average risk; shortest travel time (17.8 h vs 19.9 h on Route B).",
@@ -296,9 +315,11 @@ Abridged shape of the response:
     "departure_options": [{"offset_hours": 0, "departure_datetime": "2026-12-19T06:00:00Z",
                            "route_id": 0, "label": "Route A", "is_eligible": true, "is_best": true,
                            "max_risk_level": {"level": 0, "label": "Low"}, "average_risk": 0.0,
-                           "severe_miles": 0.0, "high_miles": 0.0, "no_travel_miles": 0.0},
+                           "severe_miles": 0.0, "high_miles": 0.0, "no_travel_miles": 0.0,
+                           "arrival_eta": "2026-12-19T23:46:28Z"},
                           "... +3, +6, +12 and +24 h"],
     "departure_advice": "Departing at the requested time is already the safest of the times checked (+3 h, +6 h, +12 h, +24 h).",
+    "wait_option": null,
     "alerts_status": "ok",
     "timing_model": {"truck_max_speed_mph": 65.0, "rest_breaks": true},
     "routes": [{
@@ -307,6 +328,7 @@ Abridged shape of the response:
       "summary": "I-80 · I-76", "distance_miles": 1004.35,
       "duration_seconds": 63968, "duration_hours": 17.77,
       "driving_hours": 16.77, "osrm_duration_hours": 15.9,
+      "extra_hours_vs_fastest": 0.0, "is_long_detour": false,
       "arrival_eta": "2026-12-19T22:46:28Z",
       "max_risk_level": {"level": 0, "label": "Low"},
       "average_risk": 0.0,
@@ -329,7 +351,7 @@ Abridged shape of the response:
                  "from_mile": 14.7, "to_mile": 155.4, "miles": 140.7}, "..."],
       "rest_stops": [{"kind": "break", "mile": 432.3, "lat": 41.2, "lon": -96.1, "road": "I-80",
                       "starts": "2026-12-19T14:00:00Z", "ends": "2026-12-19T14:30:00Z",
-                      "duration_hours": 0.5}, "..."],
+                      "duration_hours": 0.5, "planned": false}, "..."],
       "alerts": [{"id": "urn:oid:...", "event": "High Wind Warning", "severity": "Severe",
                   "headline": "High Wind Warning issued ...", "area": "South Laramie Range",
                   "starts": "...", "ends": "...", "from_mile": 975.0, "to_mile": 1050.0}],
@@ -354,6 +376,8 @@ Checklist for the response:
 - [ ] On a trip longer than 8 h of driving, `rest_stops` lists a 30-min `break`; past 11 h, a 10-h `rest`.
 - [ ] `roads` runs in driving order and its mile ranges line up with the checkpoint miles.
 - [ ] `departure_options` has 5 items (+0, +3, +6, +12, +24 h) and exactly one has `is_best: true`.
+- [ ] Exactly one route has `extra_hours_vs_fastest: 0`; `is_long_detour` is true only above 1.25× the fastest trip time.
+- [ ] `wait_option` is `null` or names a non-recommended route whose `arrival_eta` is earlier than the recommended route's.
 - [ ] `heatmap.risk` has one row per point and one column per hour in `hour_offsets`: 0–48 for trips up to 48 h. Longer trips get enough hours to reach the slowest arrival, rounded up to 6 h, with a maximum of 120.
 
 ### Step 5: Check the load-weight override
@@ -412,22 +436,28 @@ Expected:
    location field. Use the arrow keys and Enter to select a US suggestion,
    or press Escape and submit free text. A selected place sends its full
    coordinates. Editing the label clears the selection.
-   Choose a local departure within the next seven days and click **Compare routes**.
-   The app converts local time to UTC. Check all available cards and the
+   Choose a departure within the next seven days and click **Compare routes**.
+   The departure is read in the US time zone chosen in the form (Central by
+   default, see item 15) and sent to the API as UTC. Check all available cards and the
    recommendation explanation. A live plan always shows three distinct routes.
    When only one road corridor is reasonable (for example Cheyenne to Rock
    Springs, I-80 only), the planner answers 422 `insufficient_distinct_routes`
    instead of inventing detours.
 5. Submit identical locations. Expect a validation message and no old recommendation.
 6. Check the trip details. To keep the panel short, the route cards come first,
-   and **Timing**, **Roads** and **Departure time** start folded to a one-line
+   and **Schedule**, **Roads** and **Departure time** start folded to a one-line
    summary (for example "10h 19m driving + 0h 30m in 1 stop"). Click a summary
    to open it. **Departure time**, below the cards, lists
-   the requested time and +3/+6/+12/+24 h with the worst risk of the best route;
-   a strictly safer later time is highlighted with **Plan this**. The timing
-   block shows driving time plus rest stops (the sample's Route A takes a
-   30-min break at mile 468 on I-70), and the stops appear on the map as `30m`
-   and `10h` pills. **Roads** lists the main roads in driving order;
+   the requested time and +3/+6/+12/+24 h with the worst risk of the best route
+   and its arrival time; a strictly safer later time is highlighted with
+   **Plan this**. **Schedule** reads like the driver's day: depart, drive,
+   each stop with the time the truck moves again, then arrive (the sample's
+   Route A takes a 30-min break at mile 468 on I-70), and the stops appear on
+   the map as `30m` and `10h` pills. On a live plan, **Choose where to rest
+   10 h** picks a checkpoint for a 10-h rest; the trip is planned again with
+   the new ETAs and weather, the stop reads "your choice" and its × removes
+   it. A route that takes more than 1.25× the fastest one shows a gold
+   `+14h 1m`-style badge. **Roads** lists the main roads in driving order;
    click I-70 to highlight it on the map. Route C shows an illustrative NWS
    **High Wind Warning** for miles 300–450.
 7. Move the forecast slider: the truck glides along the road to the new hour
@@ -556,6 +586,7 @@ final geocoding of free text in `POST /api/routes/plan/` still uses Nominatim.
 | `load_weight_lb` | number | 0 – 80,000 |
 | `sampling_interval_miles` | int | `10`, `25` or `50` (default `25`) |
 | `rest_breaks` | bool | Add FMCSA Hours-of-Service stops to the ETAs (default `true`) |
+| `rest_plan` | object or null | Optional 10-h rests the driver chooses on one route: `{"route_id": 0-2, "rest_miles": [1-4 miles from the origin]}`. Miles outside the route are ignored |
 
 Response fields per route include `average_risk`: the distance-weighted mean
 risk on the 0–4 scale, with Unknown miles excluded. It is `null` when no miles
@@ -566,6 +597,28 @@ recommendation and lists any routes that were not eligible.
 door-to-door trip time at truck speed, including rest stops; `driving_hours`
 excludes the stops and `osrm_duration_hours` is OSRM's raw car-profile
 estimate. Ranking uses the trip time as its last tie-breaker.
+
+**Driver-chosen rests.** With `rest_plan`, that route's driver takes a 10-h
+rest on reaching each chosen mile. A chosen rest restarts the 8-h and 11-h
+clocks like an automatic one; an automatic stop still comes first when a
+limit is reached before the chosen mile. Every ETA after the rest moves, and
+the weather is read again at the new ETAs. These stops have `planned: true`.
+Route numbers come from the same search, so a re-plan of the same trip keeps
+them.
+
+**Wait or detour.** The recommendation is the safest route for the requested
+departure, and time only breaks ties, so a short route blocked for a few
+hours can lose to a much longer detour. `wait_option` flags that case without
+changing the recommendation. For waits of 1–24 whole hours, every other route
+is ranked again at the later departure; a candidate must be eligible and no
+riskier than the recommended route (same comparison as `departure_options`),
+and its arrival, wait included, must be at least 1 h earlier. The earliest
+arrival wins. It carries `route_id`, `label`, `wait_hours`,
+`departure_datetime`, `arrival_eta`, `saves_hours`, the risk summary and a
+`message`, for example `Route A arrives about 10 h sooner than Route C if you
+wait about 4 h before leaving, with no more weather risk.` Each route also has
+`extra_hours_vs_fastest` and `is_long_detour` (more than 1.25× the fastest
+trip time).
 
 **Departure options.** For departures +3, +6, +12 and +24 h, every checkpoint
 ETA shifts by that offset and all routes are classified and ranked again with
@@ -675,7 +728,8 @@ with No Travel miles. Rank 1 is recommended only when it is eligible.
   slowed to it, because the public OSRM profile is for cars. With
   `rest_breaks` on, FMCSA stops are added: a 30-minute break after 8 hours of
   driving and a 10-hour rest after 11 hours (which also restarts the 8-hour
-  clock). The 14-hour on-duty window, the 60/70-hour weekly limits, traffic,
+  clock). The driver may also choose where to take 10-h rests (`rest_plan`).
+  The 14-hour on-duty window, the 60/70-hour weekly limits, traffic,
   fuel and loading time are not modeled. Weather uses the hourly forecast
   nearest each ETA (`forecast_offset_minutes` shows the gap, at most 30 min).
 - **Road names:** consecutive OSRM steps are grouped by route number (`ref`,
@@ -745,11 +799,15 @@ with No Travel miles. Rank 1 is recommended only when it is eligible.
 ## 7. Versions
 
 The release number lives in `backend/VERSION`; bump it in the PR that goes to
-`production` (MAJOR.MINOR.PATCH). The commit next to it changes on every
+`production` (MAJOR.MINOR.PATCH). Add the release's notes to
+`frontend/src/changelog.js` too: the header's **What's new** list shows them
+once the server runs that version, and a test keeps that list in step with
+this table. The commit next to it changes on every
 deploy, even without a bump.
 
 | Version | Release PR | Highlights |
 |---|---|---|
+| 1.7.0 | #69, #70 | Wait-or-detour warning under the recommendation; long-detour badge; Schedule with drive-again times; driver-chosen 10-h rests; arrival time per departure option; "What's new" log in the header |
 | 1.6.2 | #65 | US time zone in the trip form with its UTC offset; clickable heatmap (risk at the slider hour vs when the truck passes); "When to avoid" per route |
 | 1.6.1 | #60, #63 | Share-link polish (label length limit, refocused copy field); sample heatmap matches the checkpoint the truck is passing |
 | 1.6.0 | #52, #53, #55, #58, #59 | Rules check proves each brief rule; share-trip links; wider three-route search (15 of 18 test trips) |

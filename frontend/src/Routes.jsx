@@ -6,7 +6,7 @@ import { colors, dateTime, duration, levels, riskSegments, routeColors, unknown 
 import { buildTripLink } from './tripLink.js'
 import { placeLabel } from './places.js'
 import { Checkpoints } from './Checkpoints.jsx'
-import { Alerts, Avoid, Departures, RoadList, Timing } from './TripDetails.jsx'
+import { Alerts, Avoid, Departures, RoadList, Timing, WaitWarning } from './TripDetails.jsx'
 
 function RiskStrip({ route, onPoint }) {
   const [active, setActive] = useState(0)
@@ -28,7 +28,7 @@ function RiskStrip({ route, onPoint }) {
   </div>
 }
 
-function RouteCard({ route, selected, select, advisory, onPoint, openList, plan, onRoad, road }) {
+function RouteCard({ route, selected, select, advisory, onPoint, openList, plan, onRoad, road, replan, restPlan, onRestPlan }) {
   const miles = route.segment_miles
   const arrival = route.arrival_eta || route.checkpoints.at(-1).eta
   return <article className={'card' + (selected ? ' selected' : '')} style={{ '--route': routeColors[route.route_id] }}>
@@ -40,6 +40,8 @@ function RouteCard({ route, selected, select, advisory, onPoint, openList, plan,
         {route.is_travelable && route.average_risk === null &&
           <span className="badge missing">No weather data</span>}
         {!route.is_travelable && <span className="badge danger">No Travel</span>}
+        {route.is_long_detour && <span className="badge detour" title="Longer than the fastest of the three routes">
+          +{duration(route.extra_hours_vs_fastest * 3600)}</span>}
         <ChevronRight size={16} />
       </span>
       <span className="journey"><strong>{duration(route.duration_seconds)}</strong>
@@ -56,9 +58,10 @@ function RouteCard({ route, selected, select, advisory, onPoint, openList, plan,
     </div>
     {miles.Unknown > 0 && <small>{miles.Unknown} mi with unknown weather</small>}
     {route.is_recommended && <p className="reason"><ShieldCheck size={17} />{advisory}</p>}
+    {route.is_recommended && <WaitWarning option={plan.wait_option} replan={replan} />}
     {(route.alerts?.length > 0 || selected) && <Alerts route={route} status={selected ? plan.alerts_status : 'ok'} />}
     {selected && <Avoid route={route} />}
-    {selected && <Timing route={route} model={plan.timing_model} />}
+    {selected && <Timing route={route} model={plan.timing_model} restPlan={restPlan} onRestPlan={onRestPlan} />}
     {selected && <RoadList route={route} onRoad={onRoad} active={road} />}
     {selected && <button className="show-list" onClick={openList}>
       <List size={16} />View {route.checkpoints.length} checkpoints<ChevronRight size={15} />
@@ -72,7 +75,7 @@ function stopLabel(place) {
 
 const COPIED_MS = 2000
 
-export default function Routes({ plan, input, selected, select, onPoint, edit, replan, onRoad, road }) {
+export default function Routes({ plan, input, selected, select, onPoint, edit, replan, replanRests, onRoad, road }) {
   const [listing, setListing] = useState(false)
   const [copied, setCopied] = useState(false)
   const [copyFallback, setCopyFallback] = useState('')
@@ -119,7 +122,8 @@ export default function Routes({ plan, input, selected, select, onPoint, edit, r
         <span title="Departure"><CalendarDays />{dateTime.format(instant(input.departure))}</span>
         <span title="Load weight"><Weight />{Number(input.load).toLocaleString('en-US')} lb</span>
         <span title="Sampling interval"><Milestone />{input.interval} mi</span>
-        <span title="Hours-of-Service rest stops in the ETAs">{input.restBreaks === false ? 'No rest stops' : 'HOS stops'}</span>
+        <span title="Hours-of-Service rest stops in the ETAs">{input.restBreaks === false ? 'No rest stops' : 'HOS stops'}
+          {input.restPlan?.miles?.length > 0 && ' · ' + input.restPlan.miles.length + ' chosen'}</span>
       </div>
     </section>
     <section className="options">
@@ -129,7 +133,8 @@ export default function Routes({ plan, input, selected, select, onPoint, edit, r
       {!best && <p role="alert">{plan.advisory}</p>}
       {routes.map(route => <RouteCard key={route.route_id} route={route}
         selected={route.route_id === selected} select={select} onPoint={onPoint}
-        advisory={plan.advisory} openList={() => setListing(true)} plan={plan} onRoad={onRoad} road={road} />)}
+        advisory={plan.advisory} openList={() => setListing(true)} plan={plan} onRoad={onRoad} road={road}
+        replan={replan} restPlan={input.restPlan ?? null} onRestPlan={replanRests} />)}
       {routes.length > 1 && <RouteComparison plan={plan} selected={selected} select={select} />}
       <Departures plan={plan} replan={replan} />
       {listing && chosen && <Checkpoints route={chosen} close={() => setListing(false)} onPoint={onPoint} />}
