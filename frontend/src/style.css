@@ -457,3 +457,32 @@ label.check small { display: block; color: var(--muted); font-weight: 450; font-
 .avoid li em { font-style: normal; font-weight: 600; color: var(--text) }
 .avoid > small { display: block; margin-top: 8px }
 .glow-window { font-size: 12px; font-weight: 600; color: var(--text) }
+
+/* Wait-or-detour warning under the recommendation */
+.badge.detour { color: var(--gold); background: color-mix(in srgb, var(--gold) 14%, transparent) }
+.wait-warning { display: grid; grid-template-columns: auto 1fr; gap: 6px 9px; margin-top: 10px; padding: 10px 11px;
+  border-radius: 9px; font-size: 12.5px; line-height: 1.5; background: color-mix(in srgb, var(--gold) 12%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--gold) 40%, transparent) }
+.wait-warning > svg { color: var(--gold); margin-top: 2px }
+.wait-warning b { color: var(--gold) }
+.wait-warning button { grid-column: 2; justify-self: start; font-size: 12px; font-weight: 600; padding: 5px 10px;
+  border-radius: 7px; border: 1px solid color-mix(in srgb, var(--gold) 55%, transparent); color: var(--text) }
+
+/* Trip schedule and driver-chosen rests */
+.timing ol.schedule { gap: 2px }
+.schedule li { display: grid; grid-template-columns: 16px 1fr auto auto; align-items: center; gap: 2px 7px; padding: 3px 0 }
+.schedule li > small { margin-left: 0; text-align: right }
+.schedule li.drive { color: var(--muted); padding-left: 2px; border-left: 2px dashed var(--border); margin-left: 6px; grid-template-columns: 14px 1fr }
+.schedule li.edge, .schedule li.stop { color: var(--text) }
+.schedule li.stop > small { grid-column: 2 / 4; text-align: left; color: var(--muted) }
+.schedule li.stop > button { grid-row: 1; grid-column: 4; padding: 2px; color: var(--muted) }
+.schedule li.planned em { color: var(--accent); font-style: normal; font-weight: 600 }
+.rest-picker { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 6px; margin: 10px 0 8px; padding-top: 10px; border-top: 1px solid var(--border) }
+.rest-picker label { font-weight: 600; color: var(--text) }
+.rest-picker > div { display: flex; gap: 6px; min-width: 0 }
+.rest-picker select { flex: 1; min-width: 0; padding: 6px 8px; border-radius: 7px; border: 1px solid var(--border);
+  background: var(--field); color: var(--text); font: inherit; font-size: 12px }
+.rest-picker > div button { flex: none; font-size: 12px; font-weight: 600; padding: 6px 10px; border-radius: 7px; border: 1px solid var(--border) }
+.rest-picker > div button:disabled { opacity: .5 }
+.rest-picker small { color: var(--muted); font-size: 11.5px }
+.rest-picker .link { justify-self: start; color: var(--accent); font-size: 12px; font-weight: 600; padding: 2px 0 }

@@ -140,7 +140,8 @@ def nws_callback(alert_fn=None):
     return _callback
 
 
-def register_happy_path(rsps, wind_fn=None, osrm=None, rain=0.0, snow=0.0, alert_fn=None):
+def register_happy_path(rsps, wind_fn=None, osrm=None, rain=0.0, snow=0.0, alert_fn=None, weather=None):
+    """Mock every upstream; ``weather`` replaces the Open-Meteo callback (e.g. weather that changes by hour)."""
     def _geocode(request):
         q = parse_qs(urlparse(request.url).query)["q"][0].lower()
         hit = CHICAGO if "chicago" in q else ST_LOUIS if "louis" in q else None
@@ -153,6 +154,6 @@ def register_happy_path(rsps, wind_fn=None, osrm=None, rain=0.0, snow=0.0, alert
         json=osrm or osrm_payload(),
     )
     rsps.add_callback(
-        responses.GET, OPEN_METEO_URL, callback=open_meteo_callback(wind_fn, rain=rain, snow=snow)
+        responses.GET, OPEN_METEO_URL, callback=weather or open_meteo_callback(wind_fn, rain=rain, snow=snow)
     )
     rsps.add_callback(responses.GET, NWS_ALERTS_URL, callback=nws_callback(alert_fn))

@@ -1,4 +1,5 @@
 import { placeQuery } from './places.js'
+import { restPlanBody } from './schedule.js'
 import { instant, wallTime, zoneFormat } from './timeZone.js'
 
 export const levels = ['Low', 'Moderate', 'High', 'Severe', 'No Travel']
@@ -133,6 +134,7 @@ export function serviceErrorFor(status, code, retryAfterHeader) {
 }
 
 export async function planTrip(input, signal) {
+  const restPlan = restPlanBody(input.restPlan)
   const response = await fetch('/api/routes/plan/', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
     body: JSON.stringify({
@@ -140,6 +142,7 @@ export async function planTrip(input, signal) {
       departure_datetime: instant(input.departure).toISOString(),
       load_weight_lb: Number(input.load), sampling_interval_miles: input.interval,
       rest_breaks: input.restBreaks ?? true,
+      ...(restPlan && { rest_plan: restPlan }),
     }),
   })
   const body = await response.json().catch(() => null)
