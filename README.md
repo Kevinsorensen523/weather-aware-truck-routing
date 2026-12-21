@@ -799,11 +799,15 @@ with No Travel miles. Rank 1 is recommended only when it is eligible.
 ## 7. Versions
 
 The release number lives in `backend/VERSION`; bump it in the PR that goes to
-`production` (MAJOR.MINOR.PATCH). The commit next to it changes on every
+`production` (MAJOR.MINOR.PATCH). Add the release's notes to
+`frontend/src/changelog.js` too: the header's **What's new** list shows them
+once the server runs that version, and a test keeps that list in step with
+this table. The commit next to it changes on every
 deploy, even without a bump.
 
 | Version | Release PR | Highlights |
 |---|---|---|
+| 1.7.0 | #69, #70 | Wait-or-detour warning under the recommendation; long-detour badge; Schedule with drive-again times; driver-chosen 10-h rests; arrival time per departure option; "What's new" log in the header |
 | 1.6.2 | #65 | US time zone in the trip form with its UTC offset; clickable heatmap (risk at the slider hour vs when the truck passes); "When to avoid" per route |
 | 1.6.1 | #60, #63 | Share-link polish (label length limit, refocused copy field); sample heatmap matches the checkpoint the truck is passing |
 | 1.6.0 | #52, #53, #55, #58, #59 | Rules check proves each brief rule; share-trip links; wider three-route search (15 of 18 test trips) |

@@ -363,7 +363,27 @@ label.check small { display: block; color: var(--muted); font-weight: 450; font-
 /* Release and commit next to the brand */
 .brand .version { margin-left: 10px; padding: 2px 7px; border: 1px solid var(--border); border-radius: 999px;
   color: var(--muted); font: 600 11px/1.4 Inter, sans-serif; letter-spacing: 0 }
-@media (max-width: 760px) { .brand .version { display: none } }
+@media (max-width: 760px) { .brand .version span { display: none } }
+.brand .version { display: inline-flex; align-items: center; gap: 4px; position: relative; cursor: pointer; background: transparent }
+.brand .version:hover { color: var(--text); border-color: var(--accent) }
+.brand .version.unseen::after { content: ''; position: absolute; top: -2px; right: -2px; width: 8px; height: 8px;
+  border-radius: 50%; background: var(--gold); box-shadow: 0 0 0 2px var(--base) }
+.whats-new { font-weight: 400 }
+.whats-new h2 { display: flex; align-items: center; gap: 8px }
+.whats-new h2 svg { color: var(--gold) }
+.whats-new > ol { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 14px; max-height: 65dvh; overflow-y: auto }
+.whats-new > ol { gap: 6px }
+.whats-new details { border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px }
+.whats-new details[open] { background: color-mix(in srgb, var(--accent) 6%, transparent) }
+.whats-new summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; list-style: none }
+.whats-new summary::-webkit-details-marker { display: none }
+.whats-new .release { font-weight: 700 }
+.whats-new .latest { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 6px; color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 14%, transparent) }
+.whats-new summary small { font-size: 11px; font-weight: 600; color: var(--green) }
+.whats-new .release-summary { flex-basis: 100%; color: var(--muted); font-size: 13px }
+.whats-new details ul { margin-top: 8px }
+.whats-new ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; color: var(--muted); font-size: 13px; line-height: 1.5 }
 
 /* Rest-stop entries in the map legend, matching the map pills */
 .legend-stop { display: inline-flex; align-items: center; gap: 6px }
