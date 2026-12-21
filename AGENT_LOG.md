@@ -249,6 +249,46 @@
 4. Release v1.5.0 after #52 and #55 are merged; #54 does not include #52 yet.
 5. Held at Kevin's request ("no over-engineering"): security headers and Redis on the server, the HOS 14-hour window, and an uptime check.
 
+### 2026-12-21 — Wait or detour, and driver-chosen rests (PR #69, branch `feat/wait-vs-detour`)
+- Kevin's case: Cheyenne, WY → Salt Lake City, UT, leaving 2026-12-21 18:00 UTC. Route C (21.7 h, with a 10 h rest) was recommended over Route A (7.7 h). Route A was blocked only for a short time by No Travel wind near Laramie.
+  - Cause: ranking puts safety first, and travel time only breaks ties. Nothing compared waiting on the short route with taking the detour now.
+- Kevin chose to keep the recommendation and add a warning. Gusts and crosswind stayed out of scope.
+- New `wait_advice.py`:
+  - It tries leaving 1–24 h later on every other eligible route. A candidate must be no riskier than the recommended route (`safety_key`) and must arrive at least 1 h sooner.
+  - It reuses the weather window the plan already fetched, so it makes no extra upstream calls.
+  - The response gets `wait_option`, for example "Route A arrives about 9.5 h sooner than Route C if you wait about 4 h before leaving, with no more weather risk."
+- Detour badge: each route has `extra_hours_vs_fastest` and `is_long_detour` (more than 1.25× the fastest route).
+  - Each departure offset now has an `arrival_eta`.
+- Driver-chosen rests:
+  - Optional `rest_plan` in the request: `route_id` and 1–4 `rest_miles`.
+  - `build_timeline` takes a chosen 10 h rest at those miles. A chosen rest restarts both HOS clocks, so it replaces any break that falls due there.
+  - Rest stops are marked `planned`. The share link keeps the plan (`rest_route`, `rest_at`).
+- Frontend:
+  - The Timing panel is now "Schedule": a drive/break/rest timeline with clock times.
+  - A rest picker ("Rest here", "Use automatic stops only").
+  - A warning under the recommended card with a "Plan leaving +N h" button.
+- Tests: written first. Result: 357 backend tests passed, coverage 98% (`wait_advice` 100%). 84 unit and 48 E2E tests passed.
+
+### 2026-12-21 — What's new log in the header (PR #70, branch `feat/whats-new`)
+- Kevin asked for a log of changes for each update, with a summary and details on click.
+- The version badge opens a What's new dialog:
+  - "Latest" summary at the top, then one fold per release (1.7.0 back to 1.0.0).
+  - A gold dot appears until the running version has been seen (`localStorage`).
+  - Releases newer than the server version are hidden.
+- Entries live in `frontend/src/changelog.js`. A unit test checks that they match the README Versions table and that each summary is 70 characters or fewer.
+- `backend/VERSION` was bumped to 1.7.0, so 1.7.0 shows as Latest.
+- CI fix:
+  - Problem: the closed dialog's `<details>` made `time-heatmap.spec.js` match twice.
+  - Fix: the dialog content now renders only while open, and a new E2E test covers this.
+
+### 2026-12-21 — Release v1.7.0 (PR #71, `development` → `production`)
+- Released after Kevin said "gas ke produksi". Merge commit `2dd1c31`; CI and Deploy passed.
+- Live checks:
+  - `/api/health/` returns `1.7.0`.
+  - Cheyenne → SLC returns the Route A wait warning, while Route C stays recommended.
+  - A rest at mile 300 is accepted and marked `planned`.
+  - What's new shows 1.7.0 as Latest, "running now".
+
 ## Codex (GPT-6.3 Astra) Log
 
 ### 2026-12-19 — Upcoming weather hazards
