@@ -105,3 +105,12 @@ test("on 1.7.0 the latest update is the rest and wait release", async ({ page })
   await expect(dialog).toContainText('Latest: Wait-or-detour warning, chosen rest stops and a trip schedule')
   await expect(dialog.locator('details').first()).toContainText('Choose where to take a 10-h rest')
 })
+
+test("what's new adds nothing to the page until it is opened", async ({ page }) => {
+  await page.goto('/')
+  await expect(page.locator('.whats-new details')).toHaveCount(0)
+  await page.getByRole('button', { name: /What's new/ }).click()
+  await expect(page.locator('.whats-new details').first()).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.whats-new details')).toHaveCount(0)
+})
